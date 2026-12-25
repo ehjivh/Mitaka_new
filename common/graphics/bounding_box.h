@@ -85,7 +85,6 @@ bbox2<T>::add_point(const vector2<T>& pt)
 		bFirst = false;
 		x1 = x2 = pt.x;
 		y1 = y2 = pt.y;
-		z1 = z2 = pt.z;
 	}
 	else {
 		if (pt.x < x1)		x1 = pt.x;
@@ -94,8 +93,6 @@ bbox2<T>::add_point(const vector2<T>& pt)
 		if (pt.y < y1)		y1 = pt.y;
 		else if (pt.y > y2)	y2 = pt.y;
 
-		if (pt.z < z1)		z1 = pt.z;
-		else if (pt.z > z2)	z2 = pt.z;
 	}
 }
 
@@ -180,7 +177,6 @@ bbox3<T>::add_point(const vector3<T>& pt)
 		bFirst = false;
 		x1 = x2 = pt.x;
 		y1 = y2 = pt.y;
-		z1 = z2 = pt.z;
 	} else {
 		if (pt.x < x1)		x1=pt.x;
 		else if (pt.x > x2)	x2=pt.x;
