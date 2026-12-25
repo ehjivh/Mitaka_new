@@ -11,13 +11,17 @@ Windows・Mac 両対応・現代的なコード形態へ移行する再実装プ
 
 ## 状態
 
-Phase 1（Windows で CMake ビルドを通す）着手時点。初期投入では
-1.3.1 ソースを Shift_JIS / CRLF から UTF-8 / LF へ変換した以外、
-コード内容は変更していない。`Mitaka/icon1.ico` はバイナリのため
-初期投入に含めていない。
+Phase 1（Windows で CMake ビルドを通す）は完了した。GitHub Actions
+「Windows ビルド」実行#10（2026-12-25）で、vcpkg による依存
+インストール、CMake 構成、ビルド、artifact 保存まで全ステップ成功し、
+`Mitaka.exe`（artifact `Mitaka_new-windows`、1.45 MB）が得られている。
+修正履歴と残るリスクは `docs/phase1-build-notes.md` に記録した。
 
-ビルド手順は Phase 1 の検証後にここへ記載する。現時点の
-`CMakeLists.txt` は骨格であり、ビルド成功は未検証である。
+実機起動・スモークテストは未実施である。`Mitaka/icon1.ico` は
+バイナリのためリポジトリに含まれておらず、リソース参照は
+暫定コメントアウト中である。
+
+次は Phase 2（SDL3 化・UTF-8 化、Mac ビルド開始）である。
 
 ## ライセンス
 
