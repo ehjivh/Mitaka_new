@@ -110,8 +110,6 @@ bbox2<T>::merge(const bbox2<T>& bb)
 		if (bb.x2 > x2)		x2 = bb.x2;
 		if (bb.y1 < y1)		y1 = bb.y1;
 		if (bb.y2 > y2)		y2 = bb.y2;
-		if (bb.z1 < z1)		z1 = bb.z1;
-		if (bb.z2 > z2)		z2 = bb.z2;
 	}
 }
 
@@ -202,8 +200,6 @@ bbox3<T>::merge(const bbox3<T>& bb)
 		if (bb.x2 > x2)		x2 = bb.x2;
 		if (bb.y1 < y1)		y1 = bb.y1;
 		if (bb.y2 > y2)		y2 = bb.y2;
-		if (bb.z1 < z1)		z1 = bb.z1;
-		if (bb.z2 > z2)		z2 = bb.z2;
 	}
 }
 

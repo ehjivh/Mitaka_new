@@ -5,7 +5,7 @@ project(Mitaka_new LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_compile_definitions(_USE_MATH_DEFINES)
+add_compile_definitions(_USE_MATH_DEFINES _HAS_STD_BYTE=0)
 
 file(GLOB_RECURSE MITAKA_SOURCES CONFIGURE_DEPENDS
   Mitaka/*.cpp
