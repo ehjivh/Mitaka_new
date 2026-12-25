@@ -236,6 +236,7 @@ mtk_movie::Open(const char *fn, HWND hwnd, int x0, int y0, int w, int h, UINT u_
 	long lw, lh;
 	m_pVideo->GetVideoSize(&lw, &lh) ;
 
+	{
 	float rt_wn = float(h) / float(w);
 	float rt_mv = float(lh) / float(lw);
 	if (rt_mv > rt_wn) {
@@ -276,6 +277,7 @@ mtk_movie::Open(const char *fn, HWND hwnd, int x0, int y0, int w, int h, UINT u_
 		SetCursorPos(0, h); // 2014/12/26エクサ追加
 	}
 
+	}
 done:
 	if (FAILED(hr)) {
 		CleanUpGraph();
