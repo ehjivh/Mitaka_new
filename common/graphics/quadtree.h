@@ -300,7 +300,7 @@ void
 quadtree<T>::add_object(const int& obj_idx, const bbox2<T>& bb)
 {
 	int lv;
-	quadtree_node<T, T2>* node;
+	quadtree_node<T>* node;
 
 	node = root_node;
 	lv = 0;
@@ -313,10 +313,10 @@ quadtree<T>::add_object(const int& obj_idx, const bbox2<T>& bb)
 			const bbox2<T>& quadbb = quadrant[i];
 
 			if (quadbb.contains(bb)) {
-				quadtree_node<T, T2>** child_nodes = node->get_child_nodes();
+				quadtree_node<T>** child_nodes = node->get_child_nodes();
 
 				if (child_nodes[i] == 0) {
-					child_nodes[i] = new quadtree_node<T, T2>(node, quadbb);
+					child_nodes[i] = new quadtree_node<T>(node, quadbb);
 				}
 
 				lv++;
@@ -329,7 +329,7 @@ quadtree<T>::add_object(const int& obj_idx, const bbox2<T>& bb)
 			break;
 		}
 	}
-	node->add_object(obj);
+	node->add_object(obj_idx);
 }
 
 
