@@ -37,6 +37,8 @@ THE SOFTWARE.
 害、その他の義務について何らの責任も負わないものとします。
 *******************************************************************************/
 #include  <windows.h>
+#include  <intrin.h>
+#include  <cstring>
 #include  "cpu.h"
 
 
@@ -47,72 +49,21 @@ get_cpu_info()
 	cpu_info ci;
 	memset(&ci, 0, sizeof(ci));
 
-
-	//------------------------------------------
-	//  Checking for CPUID instruction support
-	//------------------------------------------
-	__try {
-		_asm {
-			mov	eax, 00H
-			cpuid
-		}
-	}
-
-	__except(1) {
+	// CPUID is always available on x86-64; inline assembly is not
+	// supported by MSVC for x64, so use the __cpuid intrinsic.
+	int regs[4] = {0, 0, 0, 0};
+	__cpuid(regs, 0);
+	if (regs[0] < 1) {
 		return ci;
 	}
-
 	ci.bCPUID = true;
 
+	__cpuid(regs, 1);
+	const int flg = regs[3];	// EDX feature flags
 
-	//-----------------------------
-	//  Checking for SIMD support
-	//-----------------------------
-	int flg;
-
-	_asm {
-		mov eax, 1			; request for feature flags
-		cpuid				; 0Fh, 0A2h cpuid instruction
-		mov flg, edx
-	}
-
-
-	//---  MMX  ---
-	ci.bMMX = (flg & 0x800000);
-
-
-	//---  SSE  ---
-	if (flg & 0x2000000) {
-		ci.bSSE = true;
-
-		// OS support check
-		__try {
-			__asm	xorps xmm0, xmm0
-		}
-
-		__except (EXCEPTION_EXECUTE_HANDLER) {
-			if (_exception_code() == STATUS_ILLEGAL_INSTRUCTION) {
-				ci.bSSE = false;
-			}
-		}
-	}
-
-
-	//---  SSE2  ---
-	if (flg & 0x4000000) {
-		ci.bSSE2 = true;
-
-		// OS support check
-		__try {
-			__asm	xorpd xmm0, xmm0
-		}
-
-		__except (EXCEPTION_EXECUTE_HANDLER) {
-			if (_exception_code() == STATUS_ILLEGAL_INSTRUCTION) {
-				ci.bSSE = false;
-			}
-		}
-	}
+	ci.bMMX  = (flg & 0x800000)   != 0;
+	ci.bSSE  = (flg & 0x2000000)  != 0;
+	ci.bSSE2 = (flg & 0x4000000)  != 0;
 
 	return  ci;
 }
