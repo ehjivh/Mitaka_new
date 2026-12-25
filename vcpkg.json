@@ -1,0 +1,11 @@
+{
+  "name": "mitaka-new",
+  "version-string": "0.1.0",
+  "dependencies": [
+    "libjpeg-turbo",
+    "libpng",
+    "zlib",
+    "glew",
+    "freetype"
+  ]
+}
