@@ -4,7 +4,7 @@ Mitaka 1.3.1 の公開ソースコード（MIT ライセンス）を土台に、
 Mitaka 1.7.4a 相当の機能を自前実装し、プラネタリウム機能を中心に
 Windows・Mac 両対応・現代的なコード形態へ移行する再実装プロジェクトである。
 
-- 仕様: [SPEC.md](SPEC.md)
+- 仕様: [SPEC_v2.md](SPEC_v2.md)（次期アップデート仕様、正本）／ [SPEC.md](SPEC.md)（Phase 1 までの記録）
 - 原典（無改変ミラー）: https://github.com/ehjivh/Mitaka
 - コピー元: https://4d2u.nao.ac.jp/mitaka/download/download_old/#list04
 - 機能仕様の正本: https://github.com/ehjivh/Mitaka-Knowledge-Base
