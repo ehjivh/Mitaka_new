@@ -37,7 +37,7 @@ THE SOFTWARE.
 #ifndef  __MTK_MENU_H__
 #define  __MTK_MENU_H__
 #include  <string.h>
-#include  <typeinfo.h>
+#include  <typeinfo>
 #include  <string>
 #include  <vector>
 #include  <assert.h>

@@ -43,8 +43,8 @@ THE SOFTWARE.
 //  Float Parameters
 //--------------------
 struct ini_float_tag {
-	char*	szSection;
-	char*	szName;
+	const char*	szSection;
+	const char*	szName;
 	float	default_value;
 };
 

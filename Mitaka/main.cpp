@@ -2634,13 +2634,13 @@ void OnKillTimer();
 
 static MMRESULT timer_ID = NULL;
 void CALLBACK
-TimeProc(UINT uID, UINT uMsg, DWORD dwUser, DWORD dw1, DWORD dw2)
+TimeProc(UINT uID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR dw1, DWORD_PTR dw2)
 {
 	OnTimer();
 };
 
 void CALLBACK
-KillTimerProc(UINT uID, UINT uMsg, DWORD dwUser, DWORD dw1, DWORD dw2)
+KillTimerProc(UINT uID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR dw1, DWORD_PTR dw2)
 {
 	OnKillTimer();
 };
@@ -4069,7 +4069,8 @@ OnMovieClose()
 void
 OnDirectShowEvent()
 {
-	long  evCode, prm1, prm2;
+	long  evCode;
+	LONG_PTR  prm1, prm2;
 
 
 	while (dsmv2.GetEvent(evCode, prm1, prm2))  {

@@ -431,7 +431,7 @@ mtk_movie::OnDisplayChange()
 
 
 bool
-mtk_movie::GetEvent(long& evCode, long& prm1, long& prm2)
+mtk_movie::GetEvent(long& evCode, LONG_PTR& prm1, LONG_PTR& prm2)
 {
 	if (m_pEv == NULL)  return false;
 

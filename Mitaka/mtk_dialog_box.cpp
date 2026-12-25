@@ -466,8 +466,8 @@ SaveImageHighResDialogBox(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 
 		//--  Max Width and Height
 		wchar_t szMax_w[256], szMax_h[256];
-		swprintf(szMax_w, get_wstring("DLG_IMAGE_MAX_FMT").c_str(), wmax);
-		swprintf(szMax_h, get_wstring("DLG_IMAGE_MAX_FMT").c_str(), hmax);
+		swprintf(szMax_w, 256, get_wstring("DLG_IMAGE_MAX_FMT").c_str(), wmax);
+		swprintf(szMax_h, 256, get_wstring("DLG_IMAGE_MAX_FMT").c_str(), hmax);
 		::SendMessageW(hStaticMaxWidth, WM_SETTEXT, 0, (LPARAM)szMax_w);
 		::SendMessageW(hStaticMaxHeight, WM_SETTEXT, 0, (LPARAM)szMax_h);
 

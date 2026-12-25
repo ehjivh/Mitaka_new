@@ -202,47 +202,26 @@ calc_ray_sub_SSE(vector3d& rr, const vector3d& _lv, const float _R1, const int N
 
 		mx = _mm_load_ps(rr4);
 
-		__asm {
-			; xmm1 = h/H = sqrt(rr) - _R1
-			movaps xmm0, mx
-			; rsqrtps xmm1, xmm0
-			; rcpps   xmm1, xmm1
-			sqrtps xmm1, xmm0
-			movaps xmm0, mR1
-			subps  xmm1, xmm0
+		// Inline assembly is not supported by MSVC for x64; use SSE intrinsics.
+		// mx1 = h/H = sqrt(rr) - _R1
+		__m128 mx1 = _mm_sub_ps(_mm_sqrt_ps(mx), mR1);
 
-			; xmm0 = a0
-			movaps xmm0, m0
+		// mx0 = a0 + a1*x + a2*x^2 + a3*x^3
+		__m128 mx0 = m0;
+		__m128 mx2 = mx1;                           // x
+		mx0 = _mm_add_ps(mx0, _mm_mul_ps(m1, mx2));
+		mx2 = _mm_mul_ps(mx2, mx1);                 // x^2
+		mx0 = _mm_add_ps(mx0, _mm_mul_ps(m2, mx2));
+		mx2 = _mm_mul_ps(mx2, mx1);                 // x^3
+		mx0 = _mm_add_ps(mx0, _mm_mul_ps(m3, mx2));
 
-			; xmm0 += a1*x
-			movaps xmm2, xmm1	; xmm2 = x
-			movaps xmm3, m1
-			mulps  xmm3, xmm2
-			addps  xmm0, xmm3
+		// mx0 = mx0^4
+		mx0 = _mm_mul_ps(mx0, mx0);
+		mx0 = _mm_mul_ps(mx0, mx0);
 
-			; xmm0 += a2*x^2
-			mulps  xmm2, xmm1	; xmm2 = x^2
-			movaps xmm3, m2
-			mulps  xmm3, xmm2
-			addps  xmm0, xmm3
-
-			; xmm0 += a3*x^3
-			mulps  xmm2, xmm1	; xmm2 = x^3
-			movaps xmm3, m3
-			mulps  xmm3, xmm2
-			addps  xmm0, xmm3
-
-			; xmm0 = xmm0^4
-			mulps  xmm0, xmm0
-			mulps  xmm0, xmm0
-
-			; xmm0 = 1.0f/xmm0
-			rcpps  xmm4, xmm0
-
-			movaps  xmm0, mexp
-			addps   xmm0, xmm4
-			movaps  mexp, xmm0
-		}
+		// mx4 = 1.0f / mx0
+		__m128 mx4 = _mm_rcp_ps(mx0);
+		mexp = _mm_add_ps(mexp, mx4);
 	}
 
 

@@ -80,7 +80,7 @@ public:
 
 	HRESULT	OnPaint(HWND hwnd, HDC hdc);
 	HRESULT	OnDisplayChange();
-	bool	GetEvent(long& evCode, long& prm1, long& prm2);
+	bool	GetEvent(long& evCode, LONG_PTR& prm1, LONG_PTR& prm2);
 
 
 private:

@@ -37,7 +37,7 @@ target_link_libraries(Mitaka PRIVATE
 
 if(WIN32)
   target_link_libraries(Mitaka PRIVATE
-    vfw32 wsock32 winmm dxguid dinput8 strmiids
+    vfw32 ws2_32 winmm dxguid dinput8 strmiids mfuuid
   )
   # Original build used the multithreaded static runtime (/MT).
   set_property(TARGET Mitaka PROPERTY
