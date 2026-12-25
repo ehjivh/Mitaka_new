@@ -14,8 +14,6 @@ jobs:
 
       - name: vcpkg で依存ライブラリをインストール
         run: vcpkg install --triplet x64-windows-static
-        env:
-          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-binary-cache
 
       - name: CMake 構成
         run: >
