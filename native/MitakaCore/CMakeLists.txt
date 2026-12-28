@@ -39,7 +39,13 @@ endif()
 
 add_library(MitakaCore SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/src/mitaka_c_api.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/astro_commons_loader.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/slerp_constellation.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/software_renderer.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/mitaka_c_api.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/astro_commons_loader.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/slerp_constellation.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/software_renderer.h"
   ${MITAKA_CORE_LEGACY_SOURCES}
 )
 
@@ -110,13 +116,36 @@ if(EXISTS "${MITAKA_COPY_LICENSES_SCRIPT}")
   )
 endif()
 
-# Optional C-ABI smoke tests
+# Optional C-ABI smoke tests & Phase 2 unit tests
 if(MITAKA_CORE_BUILD_TESTS)
   enable_testing()
+  set(MITAKA_ASTRO_COMMONS_TEST_DIR "${MITAKA_LEGACY_ROOT}/external/Astro_Commons")
+
   add_executable(test_mitaka_c_api
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mitaka_c_api.cpp"
   )
   target_compile_features(test_mitaka_c_api PRIVATE cxx_std_20)
+  target_compile_definitions(test_mitaka_c_api PRIVATE
+    MITAKA_ASTRO_COMMONS_DIR="${MITAKA_ASTRO_COMMONS_TEST_DIR}"
+  )
   target_link_libraries(test_mitaka_c_api PRIVATE MitakaCore)
   add_test(NAME mitaka_c_api_smoke COMMAND test_mitaka_c_api)
+
+  add_executable(test_astro_commons_and_render
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_astro_commons_and_render.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/astro_commons_loader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/slerp_constellation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/software_renderer.cpp"
+  )
+  target_compile_features(test_astro_commons_and_render PRIVATE cxx_std_20)
+  target_compile_definitions(test_astro_commons_and_render PRIVATE
+    _USE_MATH_DEFINES
+    _HAS_STD_BYTE=0
+    MITAKA_ASTRO_COMMONS_DIR="${MITAKA_ASTRO_COMMONS_TEST_DIR}"
+  )
+  target_include_directories(test_astro_commons_and_render PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(test_astro_commons_and_render PRIVATE MitakaCore)
+  add_test(NAME astro_commons_and_render COMMAND test_astro_commons_and_render)
 endif()

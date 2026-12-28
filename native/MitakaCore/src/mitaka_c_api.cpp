@@ -23,11 +23,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ***************************************************************************************************/
 #include "mitaka_c_api.h"
+#include "astro_commons_loader.h"
+#include "slerp_constellation.h"
+#include "software_renderer.h"
 
 #include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #ifdef MITAKA_CORE_LINK_LEGACY
 #include "mtk_mode.h"
@@ -167,6 +171,13 @@ struct MtkHandle {
     uint64_t frame_count = 0u;
     double accumulated_dt_sec = 0.0;
     std::string last_error;
+
+    /* Phase 2: normalized Astro_Commons data, SLERP cache, and software renderer style */
+    mitaka::core::AstroCommonsBundle astro_bundle;
+    mitaka::core::RenderStyle render_style;
+    double cached_step_deg = 0.0;
+    std::vector<mitaka::core::TessellatedPolyline> cached_lines;
+    std::vector<mitaka::core::TessellatedPolyline> cached_bounds;
 };
 
 extern "C" {
@@ -178,8 +189,32 @@ MTK_API MtkHandle* mtk_create(const char* data_root, const char* astro_commons_p
         if (data_root != nullptr) {
             handle->data_root = data_root;
         }
-        if (astro_commons_path != nullptr) {
+        if (astro_commons_path != nullptr && astro_commons_path[0] != '\0') {
             handle->astro_commons_path = astro_commons_path;
+            std::string load_err;
+            const bool loaded_ok = mitaka::core::load_astro_commons_directory(
+                handle->astro_commons_path,
+                handle->astro_bundle,
+                load_err);
+            if (!handle->astro_bundle.lines_loaded) {
+                handle->layer_flags.constellation_lines = 0u;
+            }
+            if (!handle->astro_bundle.boundaries_loaded) {
+                handle->layer_flags.constellation_bounds = 0u;
+            }
+            if (!loaded_ok) {
+                handle->last_error = load_err;
+                set_tls_error(load_err.c_str());
+            } else {
+                clear_error(handle->last_error);
+            }
+        } else {
+            /* SPEC_v2 Section 2.2: safely disable constellation layers when path is omitted */
+            handle->layer_flags.constellation_lines = 0u;
+            handle->layer_flags.constellation_bounds = 0u;
+            const std::string msg = "astro_commons_path is NULL or empty (constellation layers disabled)";
+            handle->last_error = msg;
+            set_tls_error(msg.c_str());
         }
 
 #ifdef MITAKA_CORE_LINK_LEGACY
@@ -188,7 +223,6 @@ MTK_API MtkHandle* mtk_create(const char* data_root, const char* astro_commons_p
         change_time_JD(handle->jd_utc);
 #endif
 
-        g_tls_last_error.clear();
         return handle;
     } catch (const std::exception& ex) {
         set_tls_error(ex.what());
@@ -448,8 +482,14 @@ MTK_API int32_t mtk_step_frame(MtkHandle* handle, double dt_sec)
             return fail(handle->last_error, MTK_ERR_OUT_OF_RANGE,
                         "dt_sec must be finite and >= 0.0");
         }
-        return fail(handle->last_error, MTK_ERR_NOT_CONNECTED,
-                    "mtk_step_frame is not connected yet (Phase 2: simulation loop and legacy update_time() integration pending)");
+        handle->jd_utc += dt_sec / 86400.0;
+        handle->frame_count += 1u;
+        handle->accumulated_dt_sec += dt_sec;
+#ifdef MITAKA_CORE_LINK_LEGACY
+        change_time_JD(handle->jd_utc);
+#endif
+        clear_error(handle->last_error);
+        return static_cast<int32_t>(MTK_OK);
     } catch (const std::exception& ex) {
         set_tls_error(ex.what());
         return static_cast<int32_t>(MTK_ERR_INTERNAL);
@@ -535,7 +575,7 @@ MTK_API int32_t mtk_exec_json_command(MtkHandle* handle, const char* json_cmd)
                         "json_cmd must not be NULL or empty");
         }
         return fail(handle->last_error, MTK_ERR_NOT_CONNECTED,
-                    "mtk_exec_json_command is not connected yet (Phase 3/4: JSON command protocol parser pending)");
+                    "mtk_exec_json_command is not connected yet (Phase 3: JSON command protocol parser and dispatcher pending)");
     } catch (const std::exception& ex) {
         set_tls_error(ex.what());
         return static_cast<int32_t>(MTK_ERR_INTERNAL);
@@ -560,8 +600,59 @@ MTK_API int32_t mtk_render_rgba8(MtkHandle* handle, uint8_t* out_rgba, int32_t w
             return fail(handle->last_error, MTK_ERR_OUT_OF_RANGE,
                         "Render dimensions (width, height) must be > 0");
         }
-        return fail(handle->last_error, MTK_ERR_NOT_CONNECTED,
-                    "mtk_render_rgba8 is not connected yet (Phase 2: OpenGL offscreen FBO renderer integration pending)");
+        constexpr int64_t kMaxPixels = 64LL * 1024LL * 1024LL;
+        if (static_cast<int64_t>(width) * static_cast<int64_t>(height) > kMaxPixels) {
+            return fail(handle->last_error, MTK_ERR_OUT_OF_RANGE,
+                        "Render dimensions exceed maximum supported pixel count");
+        }
+        if (handle->projection_mode == MTK_PROJ_DOME_WARPED) {
+            return fail(handle->last_error, MTK_ERR_NOT_CONNECTED,
+                        "mtk_render_rgba8 for MTK_PROJ_DOME_WARPED is not connected yet (Phase 4: warp mesh rendering pending)");
+        }
+
+        const double step_deg = mitaka::core::recommended_max_step_deg(
+            handle->projection_mode, handle->camera_fov_deg);
+        if (handle->cached_step_deg != step_deg) {
+            if (handle->astro_bundle.lines_loaded) {
+                mitaka::core::tessellate_dataset(
+                    handle->astro_bundle.lines, step_deg, handle->cached_lines);
+            } else {
+                handle->cached_lines.clear();
+            }
+            if (handle->astro_bundle.boundaries_loaded) {
+                mitaka::core::tessellate_dataset(
+                    handle->astro_bundle.boundaries, step_deg, handle->cached_bounds);
+            } else {
+                handle->cached_bounds.clear();
+            }
+            handle->cached_step_deg = step_deg;
+        }
+
+        mitaka::core::RenderParams params{};
+        params.projection_mode  = handle->projection_mode;
+        params.dome_config      = handle->dome_config;
+        params.layer_flags      = handle->layer_flags;
+        params.observer_lat_deg = handle->observer_lat_deg;
+        params.observer_lon_deg = handle->observer_lon_deg;
+        params.jd_utc           = handle->jd_utc;
+        params.camera_az_deg    = handle->camera_az_deg;
+        params.camera_alt_deg   = handle->camera_alt_deg;
+        params.camera_fov_deg   = handle->camera_fov_deg;
+        params.pointer_visible  = handle->pointer_visible;
+        params.pointer_norm_x   = handle->pointer_norm_x;
+        params.pointer_norm_y   = handle->pointer_norm_y;
+
+        mitaka::core::render_constellations_rgba8(
+            params,
+            handle->render_style,
+            handle->astro_bundle.lines_loaded ? &handle->cached_lines : nullptr,
+            handle->astro_bundle.boundaries_loaded ? &handle->cached_bounds : nullptr,
+            out_rgba,
+            width,
+            height);
+
+        clear_error(handle->last_error);
+        return static_cast<int32_t>(MTK_OK);
     } catch (const std::exception& ex) {
         set_tls_error(ex.what());
         return static_cast<int32_t>(MTK_ERR_INTERNAL);

@@ -27,9 +27,16 @@ THE SOFTWARE.
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <vector>
+
+#ifndef MITAKA_ASTRO_COMMONS_DIR
+#define MITAKA_ASTRO_COMMONS_DIR "./external/Astro_Commons"
+#endif
 
 namespace {
 
@@ -48,6 +55,17 @@ bool near(double a, double b, double eps = 1e-9)
     return std::fabs(a - b) <= eps;
 }
 
+size_t count_non_background_pixels(const std::vector<uint8_t>& rgba, uint8_t bg_r, uint8_t bg_g, uint8_t bg_b)
+{
+    size_t count = 0;
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        if (rgba[i] != bg_r || rgba[i + 1] != bg_g || rgba[i + 2] != bg_b) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 #define CHECK(expr) check((expr), #expr, __LINE__)
 
 } // namespace
@@ -57,8 +75,8 @@ int main()
     /* NULL destroy must be safe */
     mtk_destroy(nullptr);
 
-    /* Create handle & verify default state snapshot */
-    MtkHandle* h = mtk_create("./data", "./external/Astro_Commons");
+    /* Create handle with real vendored Astro_Commons & verify default state snapshot */
+    MtkHandle* h = mtk_create("./data", MITAKA_ASTRO_COMMONS_DIR);
     CHECK(h != nullptr);
     if (h == nullptr) {
         return 1;
@@ -191,26 +209,128 @@ int main()
     CHECK(mtk_set_camera_look_at(h, 0.0, 0.0, 180.0) == MTK_ERR_OUT_OF_RANGE);
     CHECK(mtk_set_pointer(h, 1u, 1.5, 0.0) == MTK_ERR_OUT_OF_RANGE);
 
-    /* Unconnected functions must NOT silently succeed */
+    /* Unconnected functions (Phase 4 / Phase 3) must NOT silently succeed */
     CHECK(mtk_load_warp_mesh(h, "") == MTK_ERR_INVALID_ARGUMENT);
     CHECK(mtk_load_warp_mesh(h, "dome_warp.obj") == MTK_ERR_NOT_CONNECTED);
-    CHECK(std::strlen(mtk_last_error(h)) > 0);
-
-    CHECK(mtk_step_frame(h, -1.0) == MTK_ERR_OUT_OF_RANGE);
-    CHECK(mtk_step_frame(h, 1.0 / 60.0) == MTK_ERR_NOT_CONNECTED);
-    CHECK(std::strlen(mtk_last_error(h)) > 0);
+    CHECK(std::strstr(mtk_last_error(h), "Phase 4") != nullptr);
 
     CHECK(mtk_exec_json_command(h, "") == MTK_ERR_INVALID_ARGUMENT);
     CHECK(mtk_exec_json_command(h, "{\"cmd\":\"noop\"}") == MTK_ERR_NOT_CONNECTED);
-    CHECK(std::strlen(mtk_last_error(h)) > 0);
+    CHECK(std::strstr(mtk_last_error(h), "Phase 3") != nullptr);
 
-    std::vector<uint8_t> rgba(16 * 16 * 4, 0u);
-    CHECK(mtk_render_rgba8(h, nullptr, 16, 16) == MTK_ERR_INVALID_ARGUMENT);
-    CHECK(mtk_render_rgba8(h, rgba.data(), 0, 16) == MTK_ERR_OUT_OF_RANGE);
-    CHECK(mtk_render_rgba8(h, rgba.data(), 16, 16) == MTK_ERR_NOT_CONNECTED);
-    CHECK(std::strlen(mtk_last_error(h)) > 0);
+    /* Phase 2: mtk_step_frame advances JD, frame_count, and accumulated_dt_sec */
+    CHECK(mtk_step_frame(h, -1.0) == MTK_ERR_OUT_OF_RANGE);
+    CHECK(mtk_step_frame(h, nan) == MTK_ERR_OUT_OF_RANGE);
+    CHECK(mtk_get_state_snapshot(h, &snap) == MTK_OK);
+    const double jd_before = snap.jd_utc;
+    const double dt_step = 3600.0; /* 1 hour */
+    CHECK(mtk_step_frame(h, dt_step) == MTK_OK);
+    CHECK(mtk_step_frame(h, 60.0) == MTK_OK);
+    CHECK(mtk_get_state_snapshot(h, &snap) == MTK_OK);
+    CHECK(near(snap.jd_utc, jd_before + (dt_step + 60.0) / 86400.0, 1e-10));
+    CHECK(snap.frame_count == 2u);
+    CHECK(near(snap.accumulated_dt_sec, dt_step + 60.0, 1e-9));
+
+    /* Phase 2: mtk_render_rgba8 validation and rendering */
+    constexpr int32_t kW = 128;
+    constexpr int32_t kH = 128;
+    std::vector<uint8_t> rgba(static_cast<size_t>(kW) * static_cast<size_t>(kH) * 4u, 0u);
+    CHECK(mtk_render_rgba8(h, nullptr, kW, kH) == MTK_ERR_INVALID_ARGUMENT);
+    CHECK(mtk_render_rgba8(h, rgba.data(), 0, kH) == MTK_ERR_OUT_OF_RANGE);
+
+    /* Warped mode remains Phase 4 */
+    CHECK(mtk_set_projection_mode(h, MTK_PROJ_DOME_WARPED) == MTK_OK);
+    CHECK(mtk_render_rgba8(h, rgba.data(), kW, kH) == MTK_ERR_NOT_CONNECTED);
+    CHECK(std::strstr(mtk_last_error(h), "Phase 4") != nullptr);
+
+    /* Render dome fisheye with lines ON and pointer OFF */
+    CHECK(mtk_set_pointer(h, 0u, 0.0, 0.0) == MTK_OK);
+    CHECK(mtk_set_projection_mode(h, MTK_PROJ_DOME_FISHEYE) == MTK_OK);
+    MtkDomeConfig std_dome{180.0, 0.0, 0.0, 0.0, kW, kH};
+    CHECK(mtk_set_dome_config(h, &std_dome) == MTK_OK);
+    CHECK(mtk_render_rgba8(h, rgba.data(), kW, kH) == MTK_OK);
+    const size_t dome_non_bg = count_non_background_pixels(rgba, rgba[0], rgba[1], rgba[2]);
+    CHECK(dome_non_bg > 0u);
+
+    /* Render with all drawable layers OFF -> strictly uniform background */
+    MtkLayerFlags off_layers{};
+    CHECK(mtk_set_layer_flags(h, &off_layers) == MTK_OK);
+    CHECK(mtk_render_rgba8(h, rgba.data(), kW, kH) == MTK_OK);
+    CHECK(count_non_background_pixels(rgba, rgba[0], rgba[1], rgba[2]) == 0u);
+
+    /* Render perspective mode with lines ON */
+    CHECK(mtk_set_projection_mode(h, MTK_PROJ_PERSPECTIVE) == MTK_OK);
+    MtkLayerFlags lines_only{};
+    lines_only.constellation_lines = 1u;
+    CHECK(mtk_set_layer_flags(h, &lines_only) == MTK_OK);
+    CHECK(mtk_set_camera_look_at(h, 180.0, 30.0, 90.0) == MTK_OK);
+    CHECK(mtk_render_rgba8(h, rgba.data(), kW, kH) == MTK_OK);
+    CHECK(count_non_background_pixels(rgba, 5u, 9u, 18u) > 0u);
 
     mtk_destroy(h);
+
+    /* SPEC_v2 2.2 fallback: missing directory disables constellation layers without crashing */
+    {
+        MtkHandle* missing = mtk_create("./data", "/nonexistent/astro_commons_missing_dir");
+        CHECK(missing != nullptr);
+        if (missing != nullptr) {
+            CHECK(std::strlen(mtk_last_error(missing)) > 0);
+            MtkStateSnapshot ms{};
+            CHECK(mtk_get_state_snapshot(missing, &ms) == MTK_OK);
+            CHECK(ms.layer_flags.constellation_lines == 0u);
+            CHECK(ms.layer_flags.constellation_bounds == 0u);
+            std::vector<uint8_t> buf(64 * 64 * 4, 0u);
+            CHECK(mtk_render_rgba8(missing, buf.data(), 64, 64) == MTK_OK);
+            CHECK(count_non_background_pixels(buf, 5u, 9u, 18u) == 0u);
+            mtk_destroy(missing);
+        }
+    }
+
+    /* SPEC_v2 2.2 fallback: corrupt JSON file disables constellation layers without crashing */
+    {
+        const std::filesystem::path tmp_dir =
+            std::filesystem::temp_directory_path() / "mitaka_corrupt_astro_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir / "mitaka", ec);
+        std::filesystem::create_directories(tmp_dir / "hip", ec);
+
+        {
+            std::ofstream ofs(tmp_dir / "hip" / "hip_constellation_line_star.csv");
+            ofs << "677,0,8,23.17,29,5,27.00,2.07,33.60,0,0,0,0,B9p\n";
+        }
+        {
+            std::ofstream ofs(tmp_dir / "mitaka" / "constellation_lines.json");
+            ofs << "{ \"ConstellationLines\": [ INVALID JSON";
+        }
+
+        const std::string tmp_path_str = tmp_dir.string();
+        MtkHandle* corrupt = mtk_create("./data", tmp_path_str.c_str());
+        CHECK(corrupt != nullptr);
+        if (corrupt != nullptr) {
+            CHECK(std::strlen(mtk_last_error(corrupt)) > 0);
+            MtkStateSnapshot cs{};
+            CHECK(mtk_get_state_snapshot(corrupt, &cs) == MTK_OK);
+            CHECK(cs.layer_flags.constellation_lines == 0u);
+            std::vector<uint8_t> buf(64 * 64 * 4, 0u);
+            CHECK(mtk_render_rgba8(corrupt, buf.data(), 64, 64) == MTK_OK);
+            CHECK(count_non_background_pixels(buf, 5u, 9u, 18u) == 0u);
+            mtk_destroy(corrupt);
+        }
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
+
+    /* Repeated create / step / render / destroy stress test (leak & crash guard) */
+    for (int iter = 0; iter < 50; ++iter) {
+        MtkHandle* lh = mtk_create("./data", MITAKA_ASTRO_COMMONS_DIR);
+        CHECK(lh != nullptr);
+        if (lh != nullptr) {
+            std::vector<uint8_t> buf(64 * 64 * 4, 0u);
+            CHECK(mtk_step_frame(lh, 1.0 / 60.0) == MTK_OK);
+            CHECK(mtk_render_rgba8(lh, buf.data(), 64, 64) == MTK_OK);
+            mtk_destroy(lh);
+        }
+    }
 
     if (g_failures > 0) {
         std::cerr << "test_mitaka_c_api: " << g_failures << " failure(s)\n";

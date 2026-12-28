@@ -24,7 +24,7 @@
 | 完了 | 新規 | `tools/validate-astro-commons.py` | 欠損・重複・座標範囲・赤経 0h/24h 境界跨ぎ・球面角距離検査スクリプト（`--self-test` 付き） |
 | 完了 | 新規/変更 | `ui/MitakaWinUI/Directory.Build.props`, `MitakaWinUI.csproj`, `Interop/MitakaCoreNative.cs`, `Rendering/RenderLoopWorker.cs`, `DomeOutputWindow.xaml(.cs)`, `MainWindow.xaml(.cs)` | TFM 互換ガード・`[LibraryImport]`・専用レンダースレッド・デュアルウィンドウ・日本語 UI（仕様 5.2 構成） |
 | 完了 | 新規/変更 | `docs/adr/ADR-001-*.md`, `docs/adr/ADR-002-*.md`, `docs/astro-commons-mapping.md`, `docs/implementation-tasks.md`, `docs/spec-v2-open-issues.md` | 設計成果物パッケージおよび未確定事項の全文整合 |
-| 未着手 | 外部依存 | `external/Astro_Commons/` | 上流 `ehjivh/Astro_Commons` 実データ配置（submodule / vendored 確定後）およびライセンス実ファイル確認 |
+| 完了 | 外部依存 | `external/Astro_Commons/` | 上流 `ehjivh/Astro_Commons` 実データ配置（vendored 取り込み済み、25 ファイル）およびライセンス実ファイル確認・検証完了（`docs/astro-commons-validation.md`） |
 
 ### Phase 1 ビルド・検証コマンド
 
@@ -52,14 +52,16 @@ python3 tools/validate-astro-commons.py --self-test
 
 ## Phase 2: MitakaCore.dll 構築・オフスクリーン描画・Astro_Commons 球面 SLERP 星座線レンダラ
 
-| 種別 | ファイルパス | 内容 |
-|---|---|---|
-| 新規 | `native/MitakaCore/include/astro_commons_loader.h`, `src/astro_commons_loader.cpp` | `docs/astro-commons-mapping.md` の正規化ローダ実装（JSON/CSV 読込、HIP 解決 + 座標フォールバック、空ベクタ排除） |
-| 新規 | `native/MitakaCore/include/slerp_constellation.h`, `src/slerp_constellation.cpp` | 球面 SLERP/NLERP 適応分割テッセレータ（対蹠点ガード・赤経 0h/24h 境界跨ぎ連続保証） |
-| 変更 | `native/MitakaCore/src/mitaka_c_api.cpp` | `mtk_step_frame`（`update_time()` 連携）および `mtk_render_rgba8`（オフスクリーン FBO 描画）接続、データ欠損時の安全フォールバック |
-| 新規 | `native/MitakaCore/src/core_gl_context.cpp` | `WinMain` 非依存のヘッドレス WGL / オフスクリーン FBO 初期化・破棄 |
-| 変更 | `Mitaka/mtk_constellation.cpp`（最小差分またはフック追加） | Astro_Commons レイヤと既存 `constellation_HIP.dat` レイヤの切替、既存 `Mitaka.exe` 互換維持 |
-| 新規 | `native/MitakaCore/tests/test_slerp_constellation.cpp` | 0h/24h 跨ぎ、極点近傍、小角 NLERP、対蹠点スキップ、メモリリーク検査（ASan/UBSan or MSVC CRT debug heap） |
+| 状態 | 種別 | ファイルパス | 内容 |
+|---|---|---|---|
+| 完了 | 新規 | `native/MitakaCore/include/astro_commons_loader.h`, `src/astro_commons_loader.cpp` | `docs/astro-commons-mapping.md` の正規化ローダ実装（JSON/HIP CSV 自前パーサ、標準673/日本式772/境界13,238読込、重複辺・自己ループスキップと件数記録、欠損・破損時エラー記録） |
+| 完了 | 新規 | `native/MitakaCore/include/slerp_constellation.h`, `src/slerp_constellation.cpp` | 球面 SLERP/NLERP 適応分割テッセレータ（対蹠点ガード・赤経 0h/24h 境界跨ぎ連続保証） |
+| 完了 | 新規 | `native/MitakaCore/include/software_renderer.h`, `src/software_renderer.cpp` | ソフトウェア RGBA8 ラスタライザ（`MTK_PROJ_PERSPECTIVE` および `MTK_PROJ_DOME_FISHEYE` の fov/tilt/center オフセット対応、レイヤー独立描画、差し替え可能な `RenderStyle`） |
+| 完了（ソフト描画） | 変更 | `native/MitakaCore/src/mitaka_c_api.cpp` | Astro_Commons ロード＆仕様2.2フォールバック、`mtk_step_frame`（JD進行・フレーム数累積）、`mtk_render_rgba8`（ソフトウェア描画・`MTK_PROJ_DOME_WARPED` は Phase 4 未接続）、`mtk_load_warp_mesh`/`mtk_exec_json_command` は Phase 4/3 未接続理由を明記 |
+| 完了 | 新規/変更 | `native/MitakaCore/tests/test_astro_commons_and_render.cpp`, `tests/test_mitaka_c_api.cpp` | ローダ実データ件数/異常系・SLERP（端点・距離・0h/24h・NLERP・対蹠点）・投影（平面/魚眼）・`render_rgba8`（非背景/レイヤーOFF）・create/destroy反復の単体テスト拡充（Linux ASan/UBSan 含む全通過） |
+| 完了（最小接続） | 変更 | `ui/MitakaWinUI/Rendering/RenderLoopWorker.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs` | `RenderLoopWorker` から `mtk_render_rgba8` の結果を受け取り `WriteableBitmap` / `Image` へ表示する最小接続（Windows ビルド・実行は未検証） |
+| 未着手（次フェーズ） | 新規 | `native/MitakaCore/src/core_gl_context.cpp` | `WinMain` 非依存のヘッドレス WGL / オフスクリーン FBO 初期化・破棄（OpenGL 接続） |
+| 未着手（次フェーズ） | 変更 | `Mitaka/mtk_constellation.cpp`（最小差分またはフック追加） | Astro_Commons レイヤと既存 `constellation_HIP.dat` レイヤの切替、既存 `Mitaka.exe` 互換維持 |
 
 ### Phase 2 ビルド確認コマンド（Windows）
 

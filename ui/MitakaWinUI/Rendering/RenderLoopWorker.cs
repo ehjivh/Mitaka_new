@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading;
 using MitakaWinUI.Interop;
 
@@ -24,7 +25,10 @@ internal sealed record SetCameraLookAtCommand(double AzDeg, double AltDeg, doubl
 internal sealed record SetPointerCommand(bool Visible, double NormX, double NormY) : RenderCommand;
 internal sealed record ExecJsonCommand(string JsonCommand) : RenderCommand;
 internal sealed record StepFrameCommand(double DtSec) : RenderCommand;
+internal sealed record SetViewportSizeCommand(int Width, int Height) : RenderCommand;
 internal sealed record RenderRgba8ProbeCommand(int Width, int Height) : RenderCommand;
+
+internal sealed record RenderFrameSnapshot(int Width, int Height, byte[] RgbaPixels);
 
 internal sealed record RenderStatusSnapshot(
     bool IsNativeAvailable,
@@ -44,8 +48,13 @@ internal sealed class RenderLoopWorker : IDisposable
     private readonly string? _astroCommonsPath;
     private volatile bool _stopRequested;
     private bool _disposed;
+    private int _viewportWidth = 512;
+    private int _viewportHeight = 512;
+    private double _lastFps;
+    private long _lastRenderTimestamp;
 
     public event Action<RenderStatusSnapshot>? StatusUpdated;
+    public event Action<RenderFrameSnapshot>? FrameRendered;
 
     public RenderLoopWorker(string? dataRoot = null, string? astroCommonsPath = null)
     {
@@ -102,14 +111,28 @@ internal sealed class RenderLoopWorker : IDisposable
             }
 
             PublishSnapshot(handle, (int)MtkErrorCode.Ok, "MitakaCore レンダースレッドを初期化しました");
+            RenderPreviewFrame(handle, _viewportWidth, _viewportHeight, "初期プレビュー描画");
 
             while (!_stopRequested)
             {
                 bool processedAny = false;
+                bool needsRender = false;
+                int renderWidth = _viewportWidth;
+                int renderHeight = _viewportHeight;
+                string renderLabel = "プレビュー描画";
+
                 while (_commandQueue.TryDequeue(out RenderCommand? command))
                 {
                     processedAny = true;
-                    ExecuteCommand(handle, command);
+                    if (ExecuteCommand(handle, command, ref renderWidth, ref renderHeight, ref renderLabel))
+                    {
+                        needsRender = true;
+                    }
+                }
+
+                if (needsRender)
+                {
+                    RenderPreviewFrame(handle, renderWidth, renderHeight, renderLabel);
                 }
 
                 if (!processedAny)
@@ -167,22 +190,30 @@ internal sealed class RenderLoopWorker : IDisposable
         }
     }
 
-    private void ExecuteCommand(nint handle, RenderCommand command)
+    private bool ExecuteCommand(
+        nint handle,
+        RenderCommand command,
+        ref int renderWidth,
+        ref int renderHeight,
+        ref string renderLabel)
     {
         int rc;
         string actionLabel;
+        bool triggersRender = false;
 
         switch (command)
         {
             case SetProjectionModeCommand c:
                 rc = MitakaCoreNative.mtk_set_projection_mode(handle, c.Mode);
                 actionLabel = "投影モード切替";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetDomeConfigCommand c:
                 MtkDomeConfig cfg = c.Config;
                 rc = MitakaCoreNative.mtk_set_dome_config(handle, in cfg);
                 actionLabel = "ドーム設定更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case LoadWarpMeshCommand c:
@@ -194,31 +225,37 @@ internal sealed class RenderLoopWorker : IDisposable
                 MtkLayerFlags flags = c.Flags;
                 rc = MitakaCoreNative.mtk_set_layer_flags(handle, in flags);
                 actionLabel = "表示レイヤー更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetObserverCommand c:
                 rc = MitakaCoreNative.mtk_set_observer(handle, c.LatDeg, c.LonDeg, c.AltM);
                 actionLabel = "観測地更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetJdCommand c:
                 rc = MitakaCoreNative.mtk_set_jd(handle, c.JdUtc);
                 actionLabel = "ユリウス日更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetBortleScaleCommand c:
                 rc = MitakaCoreNative.mtk_set_bortle_scale(handle, c.BortleLevel);
                 actionLabel = "光害（ボートルスケール）更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetCameraLookAtCommand c:
                 rc = MitakaCoreNative.mtk_set_camera_look_at(handle, c.AzDeg, c.AltDeg, c.FovDeg);
                 actionLabel = "カメラ姿勢更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case SetPointerCommand c:
                 rc = MitakaCoreNative.mtk_set_pointer(handle, c.Visible ? (byte)1 : (byte)0, c.NormX, c.NormY);
                 actionLabel = "仮想ポインター更新";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
 
             case ExecJsonCommand c:
@@ -229,20 +266,24 @@ internal sealed class RenderLoopWorker : IDisposable
             case StepFrameCommand c:
                 rc = MitakaCoreNative.mtk_step_frame(handle, c.DtSec);
                 actionLabel = "フレーム進行";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
                 break;
+
+            case SetViewportSizeCommand c:
+                _viewportWidth = Math.Clamp(c.Width, 64, 1024);
+                _viewportHeight = Math.Clamp(c.Height, 64, 1024);
+                renderWidth = _viewportWidth;
+                renderHeight = _viewportHeight;
+                return true;
 
             case RenderRgba8ProbeCommand c:
-                int w = Math.Max(1, c.Width);
-                int h = Math.Max(1, c.Height);
-                byte[] buffer = new byte[Math.Min(w * h * 4, 64 * 64 * 4)];
-                int probeW = Math.Min(w, 64);
-                int probeH = Math.Min(h, 64);
-                rc = MitakaCoreNative.mtk_render_rgba8(handle, buffer, probeW, probeH);
-                actionLabel = $"RGBA8 描画テスト ({probeW}x{probeH})";
-                break;
+                renderWidth = Math.Clamp(c.Width, 64, 1024);
+                renderHeight = Math.Clamp(c.Height, 64, 1024);
+                renderLabel = $"RGBA8 描画 ({renderWidth}x{renderHeight})";
+                return true;
 
             default:
-                return;
+                return false;
         }
 
         string detail = MitakaCoreNative.GetLastErrorString(handle);
@@ -251,6 +292,37 @@ internal sealed class RenderLoopWorker : IDisposable
             : $"{actionLabel}: {MitakaCoreNative.FormatErrorJapanese(rc, detail)}";
 
         PublishSnapshot(handle, rc, message);
+        return triggersRender;
+    }
+
+    private void RenderPreviewFrame(nint handle, int requestedWidth, int requestedHeight, string label)
+    {
+        int w = Math.Clamp(requestedWidth, 64, 1024);
+        int h = Math.Clamp(requestedHeight, 64, 1024);
+        byte[] buffer = new byte[w * h * 4];
+        int rc = MitakaCoreNative.mtk_render_rgba8(handle, buffer, w, h);
+
+        if (rc == (int)MtkErrorCode.Ok)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (_lastRenderTimestamp != 0)
+            {
+                double elapsed = (now - _lastRenderTimestamp) / (double)Stopwatch.Frequency;
+                if (elapsed > 1e-6)
+                {
+                    _lastFps = 1.0 / elapsed;
+                }
+            }
+            _lastRenderTimestamp = now;
+
+            FrameRendered?.Invoke(new RenderFrameSnapshot(w, h, buffer));
+            PublishSnapshot(handle, rc, $"{label} ({w}x{h}): 成功");
+        }
+        else
+        {
+            string detail = MitakaCoreNative.GetLastErrorString(handle);
+            PublishSnapshot(handle, rc, $"{label}: {MitakaCoreNative.FormatErrorJapanese(rc, detail)}");
+        }
     }
 
     private void PublishSnapshot(nint handle, int resultCode, string message)
@@ -268,7 +340,7 @@ internal sealed class RenderLoopWorker : IDisposable
             LastResultCode: resultCode,
             StatusMessage: message,
             LastNativeError: lastErr,
-            Fps: 0.0,
+            Fps: _lastFps,
             State: snapshot));
     }
 

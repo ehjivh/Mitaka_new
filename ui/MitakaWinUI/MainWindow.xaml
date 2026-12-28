@@ -143,18 +143,44 @@
                 </ScrollViewer>
             </Border>
 
-            <!-- 中央ビュー（SwapChainPanel + 操作入力） -->
+            <!-- 中央ビュー（SwapChainPanel + ソフトウェアプレビュー Image + 操作入力） -->
             <Grid Grid.Column="1" Background="#FF05070B">
                 <SwapChainPanel x:Name="ViewportSwapChainPanel"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch"
+                                SizeChanged="Viewport_SizeChanged"
                                 PointerPressed="Viewport_PointerPressed"
                                 PointerMoved="Viewport_PointerMoved"
                                 PointerReleased="Viewport_PointerReleased"
                                 PointerWheelChanged="Viewport_PointerWheelChanged" />
 
-                <!-- 描画サーフェス未接続時の案内オーバーレイ -->
-                <Border Background="#BB0B0E14"
+                <!-- Phase 2 最小接続: mtk_render_rgba8 のソフトウェア描画結果を表示 -->
+                <Image x:Name="PreviewImage"
+                       HorizontalAlignment="Stretch"
+                       VerticalAlignment="Stretch"
+                       Stretch="Uniform"
+                       IsHitTestVisible="False" />
+
+                <!-- 左上 HUD: カメラ姿勢表示 -->
+                <Border Background="#AA0B0E14"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="12"
+                        Padding="10,6"
+                        CornerRadius="4"
+                        BorderBrush="#FF2A3244"
+                        BorderThickness="1"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="CameraReadoutTextBlock"
+                               Text="カメラ: 方位角 180.0° / 高度 30.0° / FOV 60.0°"
+                               FontFamily="Consolas"
+                               FontSize="12"
+                               Foreground="#FFC7D4E6" />
+                </Border>
+
+                <!-- 初回フレーム描画前の案内オーバーレイ -->
+                <Border x:Name="PreviewOverlayBorder"
+                        Background="#BB0B0E14"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Padding="24,16"
@@ -163,22 +189,16 @@
                         BorderThickness="1"
                         IsHitTestVisible="False">
                     <StackPanel Spacing="6" MaxWidth="540">
-                        <TextBlock Text="SwapChainPanel プレビュー領域（Phase 1 整備段階）"
+                        <TextBlock Text="プレビュー待機中（Phase 2: mtk_render_rgba8 最小接続）"
                                    FontSize="15"
                                    FontWeight="SemiBold"
                                    Foreground="#FFE8EEF7"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="ドラッグで視点操作・ホイールで画角調整が可能です。MitakaCore.dll のオフスクリーン／共有サーフェス描画は Phase 2 以降に接続されます。"
+                        <TextBlock Text="ドラッグで視点操作・ホイールで画角調整が可能です。MitakaCore.dll の描画フレームを受信すると自動で表示されます（OpenGL / SwapChainPanel 共有サーフェスは次フェーズ接続予定）。"
                                    FontSize="12"
                                    Foreground="#FFB5C4D8"
                                    TextWrapping="Wrap"
                                    TextAlignment="Center" />
-                        <TextBlock x:Name="CameraReadoutTextBlock"
-                                   Text="カメラ: 方位角 180.0° / 高度 30.0° / FOV 60.0°"
-                                   FontFamily="Consolas"
-                                   FontSize="12"
-                                   Foreground="#FF9FB0C8"
-                                   HorizontalAlignment="Center" />
                     </StackPanel>
                 </Border>
             </Grid>

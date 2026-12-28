@@ -1,8 +1,12 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using MitakaWinUI.Interop;
 using MitakaWinUI.Rendering;
 using Windows.Foundation;
@@ -16,6 +20,10 @@ public sealed partial class MainWindow : Window
     private bool _isInitializingUi;
     private bool _isDragging;
     private Point _lastPointerPos;
+    private RenderFrameSnapshot? _pendingFrame;
+    private int _frameDispatchQueued;
+    private WriteableBitmap? _previewBitmap;
+    private byte[] _bgraScratch = Array.Empty<byte>();
 
     private double _currentJdUtc = 2451545.0; // J2000.0
     private double _cameraAzDeg = 180.0;
@@ -30,13 +38,106 @@ public sealed partial class MainWindow : Window
 
         _worker = new RenderLoopWorker(
             dataRoot: AppContext.BaseDirectory,
-            astroCommonsPath: System.IO.Path.Combine(AppContext.BaseDirectory, "assets", "astro_commons"));
+            astroCommonsPath: ResolveAstroCommonsPath());
         _worker.StatusUpdated += Worker_StatusUpdated;
+        _worker.FrameRendered += Worker_FrameRendered;
         _worker.Start();
 
         Closed += MainWindow_Closed;
         UpdateDateTimeDisplay();
         UpdateCameraDisplay();
+    }
+
+    private static string ResolveAstroCommonsPath()
+    {
+        string baseDir = AppContext.BaseDirectory;
+        string[] directCandidates =
+        {
+            Path.Combine(baseDir, "assets", "astro_commons"),
+            Path.Combine(baseDir, "external", "Astro_Commons"),
+        };
+        foreach (string candidate in directCandidates)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        DirectoryInfo? dir = new(baseDir);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "external", "Astro_Commons");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+
+        return directCandidates[0];
+    }
+
+    private void Worker_FrameRendered(RenderFrameSnapshot frame)
+    {
+        Interlocked.Exchange(ref _pendingFrame, frame);
+        if (Interlocked.Exchange(ref _frameDispatchQueued, 1) == 0)
+        {
+            DispatcherQueue.TryEnqueue(ApplyPendingFrame);
+        }
+    }
+
+    private void ApplyPendingFrame()
+    {
+        Interlocked.Exchange(ref _frameDispatchQueued, 0);
+        RenderFrameSnapshot? frame = Interlocked.Exchange(ref _pendingFrame, null);
+        if (frame is null || frame.Width <= 0 || frame.Height <= 0)
+        {
+            return;
+        }
+
+        int byteCount = frame.Width * frame.Height * 4;
+        if (frame.RgbaPixels.Length < byteCount)
+        {
+            return;
+        }
+
+        if (_previewBitmap is null || _previewBitmap.PixelWidth != frame.Width || _previewBitmap.PixelHeight != frame.Height)
+        {
+            _previewBitmap = new WriteableBitmap(frame.Width, frame.Height);
+            PreviewImage.Source = _previewBitmap;
+        }
+
+        if (_bgraScratch.Length < byteCount)
+        {
+            _bgraScratch = new byte[byteCount];
+        }
+
+        byte[] src = frame.RgbaPixels;
+        byte[] dst = _bgraScratch;
+        for (int i = 0; i < byteCount; i += 4)
+        {
+            dst[i + 0] = src[i + 2]; // B
+            dst[i + 1] = src[i + 1]; // G
+            dst[i + 2] = src[i + 0]; // R
+            dst[i + 3] = src[i + 3]; // A
+        }
+
+        using (Stream pixelStream = _previewBitmap.PixelBuffer.AsStream())
+        {
+            pixelStream.Position = 0;
+            pixelStream.Write(dst, 0, byteCount);
+        }
+
+        _previewBitmap.Invalidate();
+        PreviewOverlayBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        int w = Math.Max(64, (int)Math.Round(e.NewSize.Width));
+        int h = Math.Max(64, (int)Math.Round(e.NewSize.Height));
+        _worker.Enqueue(new SetViewportSizeCommand(w, h));
     }
 
     private void Worker_StatusUpdated(RenderStatusSnapshot snapshot)
@@ -346,6 +447,7 @@ public sealed partial class MainWindow : Window
         _domeOutputWindow?.Close();
         _domeOutputWindow = null;
         _worker.StatusUpdated -= Worker_StatusUpdated;
+        _worker.FrameRendered -= Worker_FrameRendered;
         _worker.Dispose();
     }
 }
