@@ -37,14 +37,20 @@ else()
   message(STATUS "copy_licenses: WARNING - root LICENSE not found at ${MITAKA_LICENSE}")
 endif()
 
-# 2. Collect Astro_Commons license / attribution / notice files (non-failing if absent)
-function(collect_astro_licenses SEARCH_ROOT LABEL)
+# 2. Verify vendored Astro_Commons root LICENSE and collect license / attribution / notice files
+set(ASTRO_COMMONS_ROOT_LICENSE "${ASTRO_COMMONS_DIR}/LICENSE")
+if(NOT EXISTS "${ASTRO_COMMONS_ROOT_LICENSE}")
+  message(WARNING "copy_licenses: vendored Astro_Commons LICENSE not found at ${ASTRO_COMMONS_ROOT_LICENSE}")
+endif()
+
+function(collect_astro_licenses SEARCH_ROOT LABEL OPTIONAL_DIR)
   if(NOT EXISTS "${SEARCH_ROOT}")
     message(STATUS "copy_licenses: ${LABEL} directory not found (${SEARCH_ROOT}), skipping")
     return()
   endif()
 
   file(GLOB_RECURSE CANDIDATES LIST_DIRECTORIES false RELATIVE "${SEARCH_ROOT}" "${SEARCH_ROOT}/*")
+  list(SORT CANDIDATES)
   set(FOUND_ANY FALSE)
   set(LOCAL_ENTRIES "${COPIED_ENTRIES}")
   foreach(REL_PATH IN LISTS CANDIDATES)
@@ -70,12 +76,16 @@ function(collect_astro_licenses SEARCH_ROOT LABEL)
   set(COPIED_ENTRIES "${LOCAL_ENTRIES}" PARENT_SCOPE)
 
   if(NOT FOUND_ANY)
-    message(STATUS "copy_licenses: no Astro_Commons license files present under ${SEARCH_ROOT} (data not yet synced)")
+    if(OPTIONAL_DIR)
+      message(STATUS "copy_licenses: no license files present under ${SEARCH_ROOT} (optional sync output directory)")
+    else()
+      message(WARNING "copy_licenses: no Astro_Commons license/notice/attribution files found under ${SEARCH_ROOT}")
+    endif()
   endif()
 endfunction()
 
-collect_astro_licenses("${ASTRO_COMMONS_DIR}" "external/Astro_Commons")
-collect_astro_licenses("${ASSETS_ASTRO_COMMONS_DIR}" "assets/astro_commons")
+collect_astro_licenses("${ASTRO_COMMONS_DIR}" "external/Astro_Commons" FALSE)
+collect_astro_licenses("${ASSETS_ASTRO_COMMONS_DIR}" "assets/astro_commons" TRUE)
 
 # 3. Emit manifest
 set(MANIFEST_CONTENT "# Mitaka_new bundled licenses manifest\n")

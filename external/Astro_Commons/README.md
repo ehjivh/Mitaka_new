@@ -1,11 +1,13 @@
-# external/Astro_Commons（上流データ正配置先・プレースホルダ）
+# external/Astro_Commons（vendored 取り込み済み正配置先）
 
 本ディレクトリは、`SPEC_v2.md` 第1節および第2.1節に基づき、星座線データソース
-[`ehjivh/Astro_Commons`](https://github.com/ehjivh/Astro_Commons) の
-**正（canonical）配置先**として位置づけられている。
+[`ehjivh/Astro_Commons`](https://github.com/ehjivh/Astro_Commons) を **vendored（コピー同梱）方式で取り込んだ正（canonical）配置先**である。
 
-> **現在の状態（Phase 1 整備段階）**: 実データは未投入であり、`git submodule` も未追加である。
-> 正規化・ビルド同期後の成果物配置先は [`assets/astro_commons/`](../../assets/astro_commons/README.md) とする。
+- **取り込み方式**: `vendored`（確定済み、`git submodule` 不使用）
+- **上流コミット**: `9bab96cb214bc47f6060abdc9382e208492dc894`（取得日: `2026-12-28`）
+- **取り込み範囲・除外理由・更新手順**: [`VENDORED.md`](VENDORED.md)
+- **ライセンス・クレジット表示**: [`LICENSE`](LICENSE)（CC BY 4.0）、[`NOTICE.md`](NOTICE.md)、[`mitaka/ATTRIBUTION.md`](mitaka/ATTRIBUTION.md)（`mitaka/constellation_boundaries.json` のみ CC BY-SA 4.0）
+- **実データ検証レポート**: [`docs/astro-commons-validation.md`](../../docs/astro-commons-validation.md)
 
 ---
 
@@ -13,99 +15,60 @@
 
 | ディレクトリ | 役割 |
 |---|---|
-| `external/Astro_Commons/`（本ディレクトリ） | 上流 `ehjivh/Astro_Commons` の**正（ソース原本）**配置先（将来の `git submodule` または vendored 原本） |
-| `assets/astro_commons/` | 検証・変換パイプラインを経た**同期成果物（ランタイム同梱物）**の置き場 |
-| `licenses/astro_commons/`（ビルド出力） | [`cmake/copy_licenses.cmake`](../../cmake/copy_licenses.cmake) がビルド時に自動収集・配置するライセンス文書出力先 |
+| `external/Astro_Commons/`（本ディレクトリ） | 上流 `ehjivh/Astro_Commons` の **vendored 原本（正配置先）** |
+| `assets/astro_commons/` | Phase 2 以降で検証・正規化パイプラインを経た**同期成果物（ランタイム同梱物）**の置き場 |
+| `licenses/astro_commons/`（ビルド出力） | [`cmake/copy_licenses.cmake`](../../cmake/copy_licenses.cmake) がビルド時に自動収集・配置するライセンス／クレジット文書出力先 |
 
 ---
 
-## 検証スクリプト入力仕様（`tools/validate-astro-commons.py`）
+## 同梱構成（概要）
 
-[`tools/validate-astro-commons.py`](../../tools/validate-astro-commons.py) は、実データ投入前でも合成サンプルで自己テストでき、JSON / CSV の両形式を受け付ける。
+| パス | 内容 |
+|---|---|
+| `LICENSE` | 上流ルートライセンス原文（CC BY 4.0） |
+| `UPSTREAM_README.md` | 上流ルート `README.md` 原文（本ファイルと区別するため改名保存） |
+| `VENDORED.md` | vendored 取り込みメタデータ・ファイル一覧・除外理由・更新手順 |
+| `NOTICE.md` | 配布向けライセンス表示・クレジット要件文書（`licenses/` 自動配置対象） |
+| `constellation/` | 星座線（`line/line.csv`）・名称（`name/name.csv`）・概略位置（`position/position.csv`）および各 README |
+| `hip/` | HIP 星座線（標準 / 日本式）・構成恒星（690 星）・恒星名・固有名・明るい 100 星および README |
+| `mitaka/` | Mitaka 形式 JSON（標準・日本式星座線 / 境界線）、`ATTRIBUTION.md`、`README.md`、上流検証レポート |
 
-### 1. JSON 形式（`--format json` または拡張子 `.json`）
-
-トップレベルはオブジェクトとし、`constellations` 配列（または `lines` / `segments` 配列の短縮形）を保持する。任意の `stars` ルックアップ表を指定した場合、各頂点の `hip` 番号が実在するかも検査する。
-
-```json
-{
-  "coordinate_frame": "ICRS",
-  "equinox": "J2000.0",
-  "stars": {
-    "379": { "ra_deg": 1.23, "dec_deg": 28.91 },
-    "677": { "ra_deg": 2.09, "dec_deg": 29.09 }
-  },
-  "constellations": [
-    {
-      "id": "And",
-      "name": "Andromeda",
-      "lines": [
-        [
-          { "hip": 379, "ra_deg": 1.23, "dec_deg": 28.91 },
-          { "hip": 677, "ra_deg": 2.09, "dec_deg": 29.09 }
-        ]
-      ]
-    },
-    {
-      "id": "Peg",
-      "segments": [
-        {
-          "from": { "ra_hours": 23.95, "dec_deg": 15.2 },
-          "to":   { "ra_hours": 0.12,  "dec_deg": 15.4 }
-        }
-      ]
-    }
-  ]
-}
-```
-
-- 頂点は `ra_deg`（`[0.0, 360.0)`）または `ra_hours`（`[0.0, 24.0)`）のいずれかと、`dec_deg`（`[-90.0, 90.0]`）を必須とする。
-- `stars` 表が与えられた場合は、`hip` のみ指定した頂点を `stars[str(hip)]` から解決できる。
-
-### 2. CSV 形式（`--format csv` または拡張子 `.csv`）
-
-ヘッダー行付きの 2 種類のスキーマを自動判別する。
-
-1. **ポリライン行形式**:
-   ```csv
-   constellation,line_id,seq,ra_deg,dec_deg,hip
-   And,0,0,1.23,28.91,379
-   And,0,1,2.09,29.09,677
-   ```
-   （`ra_deg` の代わりに `ra_hours` を使用可能。`hip` 列は任意。）
-
-2. **エッジペア行形式**:
-   ```csv
-   constellation,ra1_deg,dec1_deg,ra2_deg,dec2_deg
-   Peg,358.5,15.2,1.8,15.4
-   ```
-   （`ra1_deg` / `ra2_deg` の代わりに `ra1_hours` / `ra2_hours` を使用可能。）
+> 静的星図 `svg/`、Stellarium 専用 `stellarium/`（GPLv3 スクリプト含む）、範囲外カタログ `messier/`・`ngc/`、`Astro_Commons.code-workspace` は含めていない（理由は [`VENDORED.md`](VENDORED.md) を参照）。
 
 ---
 
-## 検査項目
+## 検証スクリプト実行例（`tools/validate-astro-commons.py`）
 
-1. **欠損検査**: 星座 ID・必須列欠落、ポリライン頂点数 < 2、`null`/空/`NaN`/`Inf`、不正 HIP ID（`<= 0` または非整数）、未解決 HIP 参照。
-2. **重複検査**: 連続同一頂点（ゼロ長線分）、同一星座内の重複無向エッジ（`(A, B)` と `(B, A)`）、CSV の `(constellation, line_id, seq)` 重複。
-3. **座標範囲検査**: `ra_deg` ∈ `[0.0, 360.0)`、`ra_hours` ∈ `[0.0, 24.0)`、`dec_deg` ∈ `[-90.0, 90.0]`、全数値の有限性。
-4. **赤経 0h/24h 境界跨ぎ・球面角距離検査**:
-   - 端点間で `|ra2 - ra1| > 180.0°` を検出して `ra_seam_crossing` として集計する（既定は SLERP 補間必須の警告、`--strict-seam` 指定時はエラー）。
-   - 3 次元単位ベクトル内積 $\theta = \arccos(\mathrm{clamp}(u_1 \cdot u_2, -1, 1))$ により真の球面角距離を計算し、`--max-segment-deg`（既定 `60.0°`）超過または対蹠点近傍（`>= 179.9°`）をエラーとする。
-
----
-
-## 実行例
+[`tools/validate-astro-commons.py`](../../tools/validate-astro-commons.py) は、合成 SPEC_v2 スキーマ（ヘッダ付き CSV / JSON）および vendored 実データ形式（`mitaka-json`, `astro-line-csv`, `astro-hip-csv`）の両方に対応する。
 
 ```bash
-# 合成サンプルでの自己テスト
+# 自己テスト（合成9スイート）
 python3 tools/validate-astro-commons.py --self-test
 
-# 実データ配置後の検証
-python3 tools/validate-astro-commons.py external/Astro_Commons/constellations.json
-python3 tools/validate-astro-commons.py external/Astro_Commons/constellations.csv --strict-seam
+# 標準星座線（赤道座標 CSV）
+python3 tools/validate-astro-commons.py external/Astro_Commons/constellation/line/line.csv \
+  --names-csv external/Astro_Commons/constellation/name/name.csv
+
+# 標準星座線（HIP ペア CSV）
+python3 tools/validate-astro-commons.py external/Astro_Commons/hip/hip_constellation_line.csv \
+  --stars-csv external/Astro_Commons/hip/hip_constellation_line_star.csv
+
+# 標準 / 日本式星座線（Mitaka JSON）
+python3 tools/validate-astro-commons.py external/Astro_Commons/mitaka/constellation_lines.json \
+  --stars-csv external/Astro_Commons/hip/hip_constellation_line_star.csv
+python3 tools/validate-astro-commons.py external/Astro_Commons/mitaka/constellation_lines_ja.json \
+  --stars-csv external/Astro_Commons/hip/hip_constellation_line_star.csv
+
+# 星座境界線（Mitaka JSON / EQU(ra, dec)）
+python3 tools/validate-astro-commons.py external/Astro_Commons/mitaka/constellation_boundaries.json
 ```
 
+実データ検証の結果と検出された原データ上の特性（重複辺・自己ループ・日本式 196 HIP 未収録・0h/24h 跨ぎ）は [`docs/astro-commons-validation.md`](../../docs/astro-commons-validation.md) を参照。
+
 関連文書:
+- [`VENDORED.md`](VENDORED.md)
+- [`NOTICE.md`](NOTICE.md)
+- [`docs/astro-commons-validation.md`](../../docs/astro-commons-validation.md)
 - [`docs/astro-commons-mapping.md`](../../docs/astro-commons-mapping.md)
 - [`assets/astro_commons/README.md`](../../assets/astro_commons/README.md)
 - [`docs/spec-v2-open-issues.md`](../../docs/spec-v2-open-issues.md)
