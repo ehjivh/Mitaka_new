@@ -23,6 +23,14 @@ Phase 1（Windows で CMake ビルドを通す）は完了した。GitHub Action
 
 次は Phase 2（SDL3 化・UTF-8 化、Mac ビルド開始）である。
 
+## Windows ビルド成果物（artifact）の使い方
+
+1. GitHub Actions の artifact（`Mitaka_new-windows`）の zip ファイルを任意のフォルダへ展開する。
+2. 展開された `MitakaWinUI` フォルダ内の `MitakaWinUI.exe` を起動する。
+3. `MitakaWinUI` フォルダ内には実行に必要なランタイム・依存ファイル・`MitakaCore.dll`・`licenses/`・`external/Astro_Commons/` が同梱されている。`MitakaWinUI.exe` を単独で移動したり、フォルダ内のファイルをばらばらにしたりせず、フォルダ構成を保ったまま使用する。
+4. 展開先直下の `Mitaka.exe` はレガシー版である。
+5. 未処理例外が発生した場合は `%LOCALAPPDATA%\Mitaka_new\logs\` にログが記録される。
+
 ## ライセンス
 
 MIT License（[LICENSE](LICENSE)）。著作権表示は原典の各ソース
