@@ -33,17 +33,22 @@ jobs:
       - name: WinUI 3 アプリをビルド
         shell: pwsh
         run: |
-          $tfm = 'net11.0-windows10.0.26100.0'
-          dotnet build ui/MitakaWinUI/MitakaWinUI.csproj -c Release -p:Platform=x64 "-p:MitakaTargetFramework=$tfm"
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::warning::.NET 11 ($tfm) でのビルドに失敗したため net9.0 へフォールバックする"
-            $tfm = 'net9.0-windows10.0.26100.0'
+          function Build-WinUI($sdk, $tfm) {
+            @{ sdk = @{ version = $sdk; rollForward = 'latestFeature' } } | ConvertTo-Json | Set-Content global.json
+            dotnet --version
             dotnet build ui/MitakaWinUI/MitakaWinUI.csproj -c Release -p:Platform=x64 "-p:MitakaTargetFramework=$tfm"
+            return $LASTEXITCODE
           }
-          Write-Host "WinUI build TFM: $tfm"
+          $code = Build-WinUI '11.0.100' 'net11.0-windows10.0.26100.0'
+          if ($code -ne 0) {
+            Write-Host "::warning::.NET 11 SDK でのビルドに失敗したため .NET 9 SDK + net9.0 へフォールバックする"
+            $code = Build-WinUI '9.0.100' 'net9.0-windows10.0.26100.0'
+          }
+          Remove-Item global.json -ErrorAction SilentlyContinue
+          exit $code
 
       - name: 成果物を保存
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Mitaka_new-windows
