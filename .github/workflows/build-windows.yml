@@ -22,10 +22,36 @@ jobs:
       - name: ビルド
         run: cmake --build build --config Release --parallel
 
+      - name: .NET SDK セットアップ
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            11.0.x
+          dotnet-quality: preview
+
+      - name: WinUI 3 アプリをビルド
+        shell: pwsh
+        run: |
+          $tfm = 'net11.0-windows10.0.26100.0'
+          dotnet build ui/MitakaWinUI/MitakaWinUI.csproj -c Release -p:Platform=x64 "-p:MitakaTargetFramework=$tfm"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::warning::.NET 11 ($tfm) でのビルドに失敗したため net9.0 へフォールバックする"
+            $tfm = 'net9.0-windows10.0.26100.0'
+            dotnet build ui/MitakaWinUI/MitakaWinUI.csproj -c Release -p:Platform=x64 "-p:MitakaTargetFramework=$tfm"
+          }
+          Write-Host "WinUI build TFM: $tfm"
+
       - name: 成果物を保存
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Mitaka_new-windows
-          path: build/Release/Mitaka.exe
+          path: |
+            build/Release/Mitaka.exe
+            build/Release/MitakaCore.dll
+            build/Release/licenses/**
+            ui/MitakaWinUI/bin/x64/Release/**/MitakaWinUI.dll
+            ui/MitakaWinUI/bin/x64/Release/**/MitakaWinUI.exe
           retention-days: 30
+          if-no-files-found: warn
