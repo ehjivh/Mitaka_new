@@ -39,7 +39,7 @@ jobs:
             if (Test-Path 'ui/MitakaWinUI/obj') { Remove-Item 'ui/MitakaWinUI/obj' -Recurse -Force }
             @{ sdk = @{ version = $sdk; rollForward = 'latestFeature' } } | ConvertTo-Json | Set-Content global.json
             dotnet --version
-            dotnet publish ui/MitakaWinUI/MitakaWinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true "-p:MitakaTargetFramework=$tfm" -o $publishDir
+            dotnet publish ui/MitakaWinUI/MitakaWinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true "-p:MitakaTargetFramework=$tfm" -o $publishDir | Out-Host
             return $LASTEXITCODE
           }
           $code = Publish-WinUI '11.0.100' 'net11.0-windows10.0.26100.0'
