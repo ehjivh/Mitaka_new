@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="MitakaWinUI.DomeOutputWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="Mitaka_new — 全天周ドーム出力">
+
+    <!-- SPEC_v2 第5.2節: UI オーバーレイを一切排除したピュアなドームマスター出力面 -->
+    <Grid x:Name="OutputRoot"
+          Background="#FF000000"
+          KeyDown="OutputRoot_KeyDown">
+        <SwapChainPanel x:Name="DomeSwapChainPanel"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch" />
+    </Grid>
+</Window>

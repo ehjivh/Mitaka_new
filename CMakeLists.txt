@@ -43,3 +43,30 @@ if(WIN32)
   set_property(TARGET Mitaka PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
+
+# SPEC_v2 Section 1: C-ABI core shared library (MitakaCore.dll)
+option(MITAKA_BUILD_CORE_DLL "Build MitakaCore shared library (SPEC_v2 C-ABI)" ON)
+if(MITAKA_BUILD_CORE_DLL)
+  add_subdirectory(native/MitakaCore)
+endif()
+
+# SPEC_v2 Section 2.1: Automatically bundle MIT & Astro_Commons licenses into licenses/
+if(EXISTS "${CMAKE_SOURCE_DIR}/cmake/copy_licenses.cmake")
+  if(NOT TARGET mitaka_copy_licenses)
+    add_custom_target(mitaka_copy_licenses ALL
+      COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+        "-DDEST_DIR=${CMAKE_BINARY_DIR}/licenses"
+        -P "${CMAKE_SOURCE_DIR}/cmake/copy_licenses.cmake"
+      COMMENT "Collecting Mitaka and Astro_Commons licenses into ${CMAKE_BINARY_DIR}/licenses"
+    )
+  endif()
+  add_dependencies(Mitaka mitaka_copy_licenses)
+  add_custom_command(TARGET Mitaka POST_BUILD
+    COMMAND "${CMAKE_COMMAND}"
+      "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+      "-DDEST_DIR=$<TARGET_FILE_DIR:Mitaka>/licenses"
+      -P "${CMAKE_SOURCE_DIR}/cmake/copy_licenses.cmake"
+    COMMENT "Copying licenses alongside Mitaka output"
+  )
+endif()

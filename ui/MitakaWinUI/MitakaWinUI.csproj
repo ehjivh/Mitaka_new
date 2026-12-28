@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- TargetFramework / TargetPlatformMinVersion は Directory.Build.props で管理（環境変数または -p:MitakaTargetFramework で上書き可能） -->
+    <RootNamespace>MitakaWinUI</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- x64 / ARM64 両対応検討中（ARM64 ネイティブ依存の検証は docs/spec-v2-open-issues.md） -->
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <!-- パッケージ形態（MSIX か Unpackaged か）は未確定。ビルド簡便性のため None を暫定設定 -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableMsixTooling>false</EnableMsixTooling>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      注: 以下は骨格用の参照宣言。Linux 環境では復元不可。
+      .NET 11 に対応した正確な Microsoft.WindowsAppSDK / BuildTools のバージョンは
+      Windows ビルド環境で確定・固定すること（docs/spec-v2-open-issues.md）。
+    -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.*" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- CMake でビルドされた MitakaCore.dll が存在する場合のみ出力先へコピー -->
+    <None Include="..\..\build\Release\MitakaCore.dll"
+          Condition="Exists('..\..\build\Release\MitakaCore.dll')"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="MitakaCore.dll" />
+    <None Include="..\..\build\Release\licenses\**\*"
+          Condition="Exists('..\..\build\Release\licenses')"
+          CopyToOutputDirectory="PreserveNewest"
+          LinkBase="licenses" />
+  </ItemGroup>
+</Project>

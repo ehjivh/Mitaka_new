@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    SPEC_v2 第5.1節: TFM（TargetFramework）互換性ガード
+    既定値は net11.0-windows10.0.26100.0。
+    .NET 11 SDK 未導入環境では、以下のように環境変数または MSBuild プロパティで上書き可能:
+      dotnet build -p:MitakaTargetFramework=net9.0-windows10.0.26100.0
+      または環境変数 MitakaTargetFramework=net8.0-windows10.0.26100.0
+  -->
+  <PropertyGroup>
+    <MitakaTargetFramework Condition="'$(MitakaTargetFramework)' == ''">net11.0-windows10.0.26100.0</MitakaTargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">$(MitakaTargetFramework)</TargetFramework>
+    <TargetPlatformMinVersion Condition="'$(TargetPlatformMinVersion)' == ''">10.0.19041.0</TargetPlatformMinVersion>
+  </PropertyGroup>
+</Project>
