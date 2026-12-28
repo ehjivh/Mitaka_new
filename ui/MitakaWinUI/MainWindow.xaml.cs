@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -9,6 +11,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using MitakaWinUI.Interop;
 using MitakaWinUI.Rendering;
+using MitakaWinUI.Services;
 using Windows.Foundation;
 
 namespace MitakaWinUI;
@@ -16,24 +19,38 @@ namespace MitakaWinUI;
 public sealed partial class MainWindow : Window
 {
     private readonly RenderLoopWorker _worker;
+    private readonly PresetManager _presetManager;
+    private readonly RemoteControlServer _remoteServer;
+
     private DomeOutputWindow? _domeOutputWindow;
     private bool _isInitializingUi;
+    private bool _isSyncingFromSnapshot;
     private bool _isDragging;
     private Point _lastPointerPos;
     private RenderFrameSnapshot? _pendingFrame;
     private int _frameDispatchQueued;
     private WriteableBitmap? _previewBitmap;
     private byte[] _bgraScratch = Array.Empty<byte>();
+    private int _lastFrameWidth;
+    private int _lastFrameHeight;
+    private int _lastBgraByteCount;
 
+    private MtkStateSnapshot? _latestSnapshot;
     private double _currentJdUtc = 2451545.0; // J2000.0
     private double _cameraAzDeg = 180.0;
     private double _cameraAltDeg = 30.0;
     private double _cameraFovDeg = 60.0;
+    private double _timeScale = 1.0;
 
     public MainWindow()
     {
+        _presetManager = new PresetManager();
+
         _isInitializingUi = true;
         InitializeComponent();
+        RefreshPresetList();
+        RefreshDisplayList();
+        LoadRemoteControlSettingsIntoUi();
         _isInitializingUi = false;
 
         _worker = new RenderLoopWorker(
@@ -41,6 +58,12 @@ public sealed partial class MainWindow : Window
             astroCommonsPath: ResolveAstroCommonsPath());
         _worker.StatusUpdated += Worker_StatusUpdated;
         _worker.FrameRendered += Worker_FrameRendered;
+        _worker.JsonCommandExecuted += Worker_JsonCommandExecuted;
+
+        // TCP/UDP 外部制御は既定 OFF（ユーザーが明示的に ON にした場合のみ開く）
+        _remoteServer = new RemoteControlServer(cmd => _worker.Enqueue(cmd));
+        _remoteServer.StatusChanged += RemoteServer_StatusChanged;
+
         _worker.Start();
 
         Closed += MainWindow_Closed;
@@ -76,6 +99,90 @@ public sealed partial class MainWindow : Window
         }
 
         return directCandidates[0];
+    }
+
+    private void LoadRemoteControlSettingsIntoUi()
+    {
+        RemoteControlSettings settings = _presetManager.LoadRemoteControlSettings();
+        TcpPortNumberBox.Value = settings.TcpPort;
+        UdpPortNumberBox.Value = settings.UdpPort;
+        // 仕様: TCP/UDP 受け口は起動時の既定を OFF とし、勝手には開かない
+        RemoteControlToggleSwitch.IsOn = false;
+        RemoteControlStatusTextBlock.Text = "状態: 停止（既定 OFF）";
+    }
+
+    private void RefreshPresetList(string? selectName = null)
+    {
+        string? previous = selectName ?? (PresetComboBox.SelectedItem as string);
+        List<string> names = _presetManager.ListPresetNames();
+        PresetComboBox.Items.Clear();
+        foreach (string name in names)
+        {
+            PresetComboBox.Items.Add(name);
+        }
+
+        if (!string.IsNullOrEmpty(previous))
+        {
+            for (int i = 0; i < PresetComboBox.Items.Count; i++)
+            {
+                if (string.Equals(PresetComboBox.Items[i] as string, previous, StringComparison.OrdinalIgnoreCase))
+                {
+                    PresetComboBox.SelectedIndex = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    private void RefreshDisplayList()
+    {
+        ulong? prevTag = (DomeDisplayComboBox.SelectedItem as ComboBoxItem)?.Tag as ulong?;
+        DomeDisplayComboBox.Items.Clear();
+        DomeDisplayComboBox.Items.Add(new ComboBoxItem { Content = "自動（セカンダリ優先）", Tag = null });
+
+        try
+        {
+            var displays = DisplayArea.FindAll();
+            if (displays is not null)
+            {
+                for (int i = 0; i < displays.Count; i++)
+                {
+                    DisplayArea d = displays[i];
+                    string primaryMark = d.IsPrimary ? " [主]" : " [副]";
+                    string label = $"画面 {i + 1}{primaryMark} ({d.OuterBounds.Width}x{d.OuterBounds.Height})";
+                    DomeDisplayComboBox.Items.Add(new ComboBoxItem
+                    {
+                        Content = label,
+                        Tag = d.DisplayId.Value,
+                    });
+                }
+            }
+        }
+        catch
+        {
+            // DisplayArea 列挙不可の環境では自動選択項目のみ維持する
+        }
+
+        int selectedIndex = 0;
+        if (prevTag.HasValue)
+        {
+            for (int i = 1; i < DomeDisplayComboBox.Items.Count; i++)
+            {
+                if (DomeDisplayComboBox.Items[i] is ComboBoxItem item &&
+                    item.Tag is ulong id &&
+                    id == prevTag.Value)
+                {
+                    selectedIndex = i;
+                    break;
+                }
+            }
+        }
+        DomeDisplayComboBox.SelectedIndex = selectedIndex;
+    }
+
+    private void DomeDisplayComboBox_DropDownOpened(object sender, object e)
+    {
+        RefreshDisplayList();
     }
 
     private void Worker_FrameRendered(RenderFrameSnapshot frame)
@@ -123,6 +230,10 @@ public sealed partial class MainWindow : Window
             dst[i + 3] = src[i + 3]; // A
         }
 
+        _lastFrameWidth = frame.Width;
+        _lastFrameHeight = frame.Height;
+        _lastBgraByteCount = byteCount;
+
         using (Stream pixelStream = _previewBitmap.PixelBuffer.AsStream())
         {
             pixelStream.Position = 0;
@@ -131,6 +242,9 @@ public sealed partial class MainWindow : Window
 
         _previewBitmap.Invalidate();
         PreviewOverlayBorder.Visibility = Visibility.Collapsed;
+
+        // メインウィンドウと同一フレームをドーム出力ウィンドウへ同期反映
+        _domeOutputWindow?.UpdateBgraFrame(frame.Width, frame.Height, dst, byteCount);
     }
 
     private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -159,13 +273,112 @@ public sealed partial class MainWindow : Window
 
             if (snapshot.State is MtkStateSnapshot st)
             {
-                _currentJdUtc = st.JdUtc;
-                _cameraAzDeg = st.CameraAzDeg;
-                _cameraAltDeg = st.CameraAltDeg;
-                _cameraFovDeg = st.CameraFovDeg;
-                UpdateDateTimeDisplay();
-                UpdateCameraDisplay();
+                _latestSnapshot = st;
+                SyncUiFromSnapshot(st);
             }
+        });
+    }
+
+    private void SyncUiFromSnapshot(MtkStateSnapshot st)
+    {
+        _isSyncingFromSnapshot = true;
+        try
+        {
+            _currentJdUtc = st.JdUtc;
+            _cameraAzDeg = st.CameraAzDeg;
+            _cameraAltDeg = st.CameraAltDeg;
+            _cameraFovDeg = st.CameraFovDeg;
+            UpdateDateTimeDisplay();
+            UpdateCameraDisplay();
+
+            int targetProjIndex = st.ProjectionMode switch
+            {
+                MtkProjectionMode.DomeFisheye => 1,
+                MtkProjectionMode.DomeWarped => 2,
+                _ => 0,
+            };
+            if (ProjectionModeComboBox.SelectedIndex != targetProjIndex)
+            {
+                ProjectionModeComboBox.SelectedIndex = targetProjIndex;
+            }
+
+            if (JdNumberBox.FocusState == FocusState.Unfocused)
+            {
+                JdNumberBox.Value = st.JdUtc;
+            }
+            if (LatNumberBox.FocusState == FocusState.Unfocused)
+            {
+                LatNumberBox.Value = st.ObserverLatDeg;
+            }
+            if (LonNumberBox.FocusState == FocusState.Unfocused)
+            {
+                LonNumberBox.Value = st.ObserverLonDeg;
+            }
+            if (AltNumberBox.FocusState == FocusState.Unfocused)
+            {
+                AltNumberBox.Value = st.ObserverAltM;
+            }
+
+            BortleSlider.Value = st.BortleScale;
+            BortleValueTextBlock.Text = $"ボートルスケール: {st.BortleScale:0.0}";
+
+            if (DomeFovNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeFovNumberBox.Value = st.DomeConfig.FovDeg;
+            }
+            if (DomeTiltNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeTiltNumberBox.Value = st.DomeConfig.TiltDeg;
+            }
+            if (DomeCenterXNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeCenterXNumberBox.Value = st.DomeConfig.CenterX;
+            }
+            if (DomeCenterYNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeCenterYNumberBox.Value = st.DomeConfig.CenterY;
+            }
+            if (DomeWidthNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeWidthNumberBox.Value = st.DomeConfig.OutputWidth;
+            }
+            if (DomeHeightNumberBox.FocusState == FocusState.Unfocused)
+            {
+                DomeHeightNumberBox.Value = st.DomeConfig.OutputHeight;
+            }
+
+            LayerCnstLines.IsOn = st.LayerFlags.ConstellationLines != 0;
+            LayerCnstBounds.IsOn = st.LayerFlags.ConstellationBounds != 0;
+            LayerCnstLabels.IsOn = st.LayerFlags.ConstellationLabels != 0;
+            LayerCnstArt.IsOn = st.LayerFlags.ConstellationArt != 0;
+            LayerEqGrid.IsOn = st.LayerFlags.EqGrid != 0;
+            LayerAzGrid.IsOn = st.LayerFlags.AzGrid != 0;
+            LayerEcliptic.IsOn = st.LayerFlags.EclipticLine != 0;
+            LayerAtmosphere.IsOn = st.LayerFlags.Atmosphere != 0;
+            LayerMilkyWay.IsOn = st.LayerFlags.MilkyWay != 0;
+            LayerLandscape.IsOn = st.LayerFlags.Landscape != 0;
+        }
+        finally
+        {
+            _isSyncingFromSnapshot = false;
+        }
+    }
+
+    private void Worker_JsonCommandExecuted(JsonCommandResult result)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            string tag = result.Succeeded ? "OK" : $"ERR({result.ErrorCode})";
+            string time = result.TimestampUtc.ToLocalTime().ToString("HH:mm:ss");
+            JsonResultTextBox.Text = $"[{time}] [{result.Source}] {tag}\n{result.Message}";
+        });
+    }
+
+    private void RemoteServer_StatusChanged(string status)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RemoteControlStatusTextBlock.Text = $"状態: {status}";
         });
     }
 
@@ -185,7 +398,7 @@ public sealed partial class MainWindow : Window
 
     private void ProjectionModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isInitializingUi || ProjectionModeComboBox.SelectedItem is not ComboBoxItem item)
+        if (_isInitializingUi || _isSyncingFromSnapshot || ProjectionModeComboBox.SelectedItem is not ComboBoxItem item)
         {
             return;
         }
@@ -197,6 +410,56 @@ public sealed partial class MainWindow : Window
             _ => MtkProjectionMode.Perspective,
         };
         _worker.Enqueue(new SetProjectionModeCommand(mode));
+    }
+
+    private void PresetComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingUi || PresetComboBox.SelectedItem is not string selectedName)
+        {
+            return;
+        }
+        PresetNameTextBox.Text = selectedName;
+    }
+
+    private void SavePresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_latestSnapshot is not MtkStateSnapshot snapshot)
+        {
+            StatusTextBlock.Text = "状態: プリセット保存に失敗（MitakaCore の状態未取得）";
+            return;
+        }
+
+        try
+        {
+            string name = PresetManager.SanitizePresetName(PresetNameTextBox.Text);
+            string savedPath = _presetManager.SavePreset(name, snapshot);
+            PresetNameTextBox.Text = name;
+            RefreshPresetList(selectName: name);
+            StatusTextBlock.Text = $"状態: プリセット「{name}」を保存しました ({savedPath})";
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = $"状態: プリセット保存に失敗しました: {ex.Message}";
+        }
+    }
+
+    private void LoadPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        string rawName = string.IsNullOrWhiteSpace(PresetNameTextBox.Text)
+            ? (PresetComboBox.SelectedItem as string ?? "default")
+            : PresetNameTextBox.Text;
+
+        try
+        {
+            PresetData preset = _presetManager.LoadPreset(rawName);
+            string batchJson = PresetManager.BuildBatchCommandJson(preset);
+            _worker.Enqueue(new ExecJsonCommand(batchJson, Source: $"Preset:{preset.Name}"));
+            StatusTextBlock.Text = $"状態: プリセット「{preset.Name}」の適用を要求しました";
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = $"状態: プリセット読込に失敗しました: {ex.Message}";
+        }
     }
 
     private void StepMinusDayButton_Click(object sender, RoutedEventArgs e) => ShiftJd(-1.0);
@@ -211,6 +474,18 @@ public sealed partial class MainWindow : Window
         _worker.Enqueue(new SetJdCommand(_currentJdUtc));
     }
 
+    private void ApplyJdButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!double.IsFinite(JdNumberBox.Value))
+        {
+            StatusTextBlock.Text = "状態: ユリウス日が数値ではありません";
+            return;
+        }
+        _currentJdUtc = JdNumberBox.Value;
+        UpdateDateTimeDisplay();
+        _worker.Enqueue(new SetJdCommand(_currentJdUtc));
+    }
+
     private void ApplyCurrentTimeButton_Click(object sender, RoutedEventArgs e)
     {
         _currentJdUtc = DateTimeToJd(DateTime.UtcNow);
@@ -218,9 +493,32 @@ public sealed partial class MainWindow : Window
         _worker.Enqueue(new SetJdCommand(_currentJdUtc));
     }
 
+    private void TimeSpeedComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingUi || TimeSpeedComboBox.SelectedItem is not ComboBoxItem item)
+        {
+            return;
+        }
+
+        if (double.TryParse(item.Tag?.ToString(), out double scale))
+        {
+            _timeScale = scale;
+            if (PlaybackToggleButton.IsChecked == true)
+            {
+                _worker.Enqueue(new SetPlaybackStateCommand(IsPlaying: true, TimeScale: _timeScale));
+            }
+        }
+    }
+
+    private void PlaybackToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool playing = PlaybackToggleButton.IsChecked == true;
+        _worker.Enqueue(new SetPlaybackStateCommand(IsPlaying: playing, TimeScale: _timeScale));
+    }
+
     private void ObserverPresetComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isInitializingUi || ObserverPresetComboBox.SelectedItem is not ComboBoxItem item)
+        if (_isInitializingUi || _isSyncingFromSnapshot || ObserverPresetComboBox.SelectedItem is not ComboBoxItem item)
         {
             return;
         }
@@ -246,7 +544,7 @@ public sealed partial class MainWindow : Window
 
     private void BortleSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (_isInitializingUi)
+        if (_isInitializingUi || _isSyncingFromSnapshot)
         {
             return;
         }
@@ -270,7 +568,7 @@ public sealed partial class MainWindow : Window
 
     private void LayerToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isInitializingUi)
+        if (_isInitializingUi || _isSyncingFromSnapshot)
         {
             return;
         }
@@ -291,24 +589,94 @@ public sealed partial class MainWindow : Window
         _worker.Enqueue(new SetLayerFlagsCommand(flags));
     }
 
+    private void RemoteControlToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializingUi)
+        {
+            return;
+        }
+
+        int tcpPort = Math.Clamp((int)Math.Round(TcpPortNumberBox.Value), 1024, 65535);
+        int udpPort = Math.Clamp((int)Math.Round(UdpPortNumberBox.Value), 1024, 65535);
+        TcpPortNumberBox.Value = tcpPort;
+        UdpPortNumberBox.Value = udpPort;
+
+        if (RemoteControlToggleSwitch.IsOn)
+        {
+            try
+            {
+                _remoteServer.Start(tcpPort, udpPort);
+                TcpPortNumberBox.IsEnabled = false;
+                UdpPortNumberBox.IsEnabled = false;
+                _presetManager.SaveRemoteControlSettings(new RemoteControlSettings
+                {
+                    Enabled = true,
+                    TcpPort = tcpPort,
+                    UdpPort = udpPort,
+                });
+            }
+            catch (Exception ex)
+            {
+                _isInitializingUi = true;
+                try
+                {
+                    RemoteControlToggleSwitch.IsOn = false;
+                }
+                finally
+                {
+                    _isInitializingUi = false;
+                }
+                TcpPortNumberBox.IsEnabled = true;
+                UdpPortNumberBox.IsEnabled = true;
+                RemoteControlStatusTextBlock.Text = $"状態: 開始失敗 ({ex.Message})";
+            }
+        }
+        else
+        {
+            _remoteServer.Stop();
+            TcpPortNumberBox.IsEnabled = true;
+            UdpPortNumberBox.IsEnabled = true;
+            try
+            {
+                _presetManager.SaveRemoteControlSettings(new RemoteControlSettings
+                {
+                    Enabled = false,
+                    TcpPort = tcpPort,
+                    UdpPort = udpPort,
+                });
+            }
+            catch
+            {
+                // 設定保存失敗時も停止状態を維持する
+            }
+        }
+    }
+
     private void DomeOutputButton_Click(object sender, RoutedEventArgs e)
     {
         if (_domeOutputWindow is not null)
         {
             _domeOutputWindow.Close();
             _domeOutputWindow = null;
-            DomeOutputButton.Content = "ドーム出力ウィンドウを開く";
+            DomeOutputButton.Content = "ドーム出力を開く";
             return;
         }
 
-        _domeOutputWindow = new DomeOutputWindow();
+        ulong? selectedDisplayId = (DomeDisplayComboBox.SelectedItem as ComboBoxItem)?.Tag as ulong?;
+        _domeOutputWindow = new DomeOutputWindow(selectedDisplayId);
         _domeOutputWindow.Closed += (_, _) =>
         {
             _domeOutputWindow = null;
-            DomeOutputButton.Content = "ドーム出力ウィンドウを開く";
+            DomeOutputButton.Content = "ドーム出力を開く";
         };
         _domeOutputWindow.Activate();
-        DomeOutputButton.Content = "ドーム出力ウィンドウを閉じる";
+
+        if (_lastBgraByteCount > 0 && _lastFrameWidth > 0 && _lastFrameHeight > 0)
+        {
+            _domeOutputWindow.UpdateBgraFrame(_lastFrameWidth, _lastFrameHeight, _bgraScratch, _lastBgraByteCount);
+        }
+
+        DomeOutputButton.Content = "ドーム出力を閉じる";
     }
 
     private void PresetSouthButton_Click(object sender, RoutedEventArgs e) => ApplyCamera(180.0, 35.0, 60.0);
@@ -324,10 +692,40 @@ public sealed partial class MainWindow : Window
         _worker.Enqueue(new SetCameraLookAtCommand(_cameraAzDeg, _cameraAltDeg, _cameraFovDeg));
     }
 
+    private void JsonTemplateComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingUi || JsonTemplateComboBox.SelectedItem is not ComboBoxItem item)
+        {
+            return;
+        }
+
+        string? sample = item.Tag?.ToString() switch
+        {
+            "dome_fisheye" => "{\"cmd\":\"set_projection_mode\",\"mode\":\"dome_fisheye\"}",
+            "perspective" => "{\"cmd\":\"set_projection_mode\",\"mode\":\"perspective\"}",
+            "camera_zenith" => "{\"cmd\":\"set_camera_look_at\",\"az_deg\":180,\"alt_deg\":90,\"fov_deg\":90}",
+            "layers_cnst" => "{\"cmd\":\"set_layer_flags\",\"constellation_lines\":true,\"constellation_bounds\":true}",
+            "observer_maunakea" => "{\"cmd\":\"set_observer\",\"lat_deg\":19.8207,\"lon_deg\":-155.4681,\"alt_m\":4207.0}",
+            "batch_demo" => "{\"cmd\":\"batch\",\"commands\":[{\"cmd\":\"set_projection_mode\",\"mode\":\"dome_fisheye\"},{\"cmd\":\"set_bortle_scale\",\"bortle_level\":2.0},{\"cmd\":\"set_layer_flags\",\"constellation_lines\":true,\"constellation_bounds\":true}]}",
+            _ => null,
+        };
+
+        if (sample is not null)
+        {
+            JsonCommandTextBox.Text = sample;
+        }
+    }
+
     private void SendJsonCommandButton_Click(object sender, RoutedEventArgs e)
     {
         string cmd = JsonCommandTextBox.Text.Trim();
-        _worker.Enqueue(new ExecJsonCommand(cmd));
+        _worker.Enqueue(new ExecJsonCommand(cmd, Source: "UI"));
+    }
+
+    private void ClearJsonCommandButton_Click(object sender, RoutedEventArgs e)
+    {
+        JsonCommandTextBox.Text = string.Empty;
+        JsonResultTextBox.Text = "実行結果: 未実行";
     }
 
     private void LoadWarpMeshButton_Click(object sender, RoutedEventArgs e)
@@ -416,7 +814,7 @@ public sealed partial class MainWindow : Window
     private void UpdateDateTimeDisplay()
     {
         DateTime utc = JdToDateTime(_currentJdUtc);
-        DateTimeJdTextBlock.Text = $"{utc:yyyy-MM-dd HH:mm:ss} UTC  (JD {_currentJdUtc:0.0000})";
+        DateTimeJdTextBlock.Text = $"{utc:yyyy-MM-dd HH:mm:ss} UTC\n(JD {_currentJdUtc:0.0000})";
     }
 
     private void UpdateCameraDisplay()
@@ -444,10 +842,15 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _remoteServer.StatusChanged -= RemoteServer_StatusChanged;
+        _remoteServer.Dispose();
+
         _domeOutputWindow?.Close();
         _domeOutputWindow = null;
+
         _worker.StatusUpdated -= Worker_StatusUpdated;
         _worker.FrameRendered -= Worker_FrameRendered;
+        _worker.JsonCommandExecuted -= Worker_JsonCommandExecuted;
         _worker.Dispose();
     }
 }

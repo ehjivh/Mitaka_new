@@ -209,14 +209,15 @@ int main()
     CHECK(mtk_set_camera_look_at(h, 0.0, 0.0, 180.0) == MTK_ERR_OUT_OF_RANGE);
     CHECK(mtk_set_pointer(h, 1u, 1.5, 0.0) == MTK_ERR_OUT_OF_RANGE);
 
-    /* Unconnected functions (Phase 4 / Phase 3) must NOT silently succeed */
+    /* Unconnected Phase 4 function must NOT silently succeed */
     CHECK(mtk_load_warp_mesh(h, "") == MTK_ERR_INVALID_ARGUMENT);
     CHECK(mtk_load_warp_mesh(h, "dome_warp.obj") == MTK_ERR_NOT_CONNECTED);
     CHECK(std::strstr(mtk_last_error(h), "Phase 4") != nullptr);
 
+    /* Phase 3: mtk_exec_json_command is now connected; unknown command returns MTK_ERR_INVALID_ARGUMENT */
     CHECK(mtk_exec_json_command(h, "") == MTK_ERR_INVALID_ARGUMENT);
-    CHECK(mtk_exec_json_command(h, "{\"cmd\":\"noop\"}") == MTK_ERR_NOT_CONNECTED);
-    CHECK(std::strstr(mtk_last_error(h), "Phase 3") != nullptr);
+    CHECK(mtk_exec_json_command(h, "{\"cmd\":\"noop\"}") == MTK_ERR_INVALID_ARGUMENT);
+    CHECK(std::strlen(mtk_last_error(h)) > 0);
 
     /* Phase 2: mtk_step_frame advances JD, frame_count, and accumulated_dt_sec */
     CHECK(mtk_step_frame(h, -1.0) == MTK_ERR_OUT_OF_RANGE);

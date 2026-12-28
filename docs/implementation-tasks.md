@@ -84,15 +84,19 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Phase 3: .NET 11 / WinUI 3 アプリ構築・共有サーフェス・2 画面分離
 
-| 種別 | ファイルパス | 内容 |
-|---|---|---|
-| 新規 | `MitakaNext.sln` | `MitakaWinUI`（x64/ARM64）およびネイティブ連携開発用ソリューション |
-| 変更 | `ui/MitakaWinUI/MitakaWinUI.csproj` | .NET 11 対応の確定済み `Microsoft.WindowsAppSDK` / `BuildTools` バージョン固定 |
-| 新規 | `ui/MitakaWinUI/Rendering/SwapChainPresenter.cs` | `WGL_NV_DX_interop2` 共有テクスチャ（主系）および `mtk_render_rgba8` 転送（フォールバック）の `SwapChainPanel` 提示実装 |
-| 変更 | `ui/MitakaWinUI/Rendering/RenderLoopWorker.cs` | 連続フレームループ、コマンドコアレッシング、FPS 計測、`MainWindow` + `DomeOutputWindow` 同期描画駆動 |
-| 変更 | `ui/MitakaWinUI/MainWindow.xaml`, `MainWindow.xaml.cs` | レイヤー透明度スライダー、シナリオ JSON 読込/再生/チャプタースキップ、ドームマスター PNG/連番キャプチャ UI |
-| 変更 | `ui/MitakaWinUI/DomeOutputWindow.xaml.cs` | セカンダリディスプレイホットプラグ対応、DPI スケーリング、ウィンドウ状態永続化 |
-| 変更 | `native/MitakaCore/src/mitaka_c_api.cpp` | `mtk_exec_json_command` の基本 JSON コマンドディスパッチャ実装（カメラ・時刻・レイヤー・シナリオ制御） |
+| 状態 | 種別 | ファイルパス | 内容 |
+|---|---|---|---|
+| 完了 | 新規 | `native/MitakaCore/include/mini_json.h`, `src/mini_json.cpp` | 既存 `astro_commons_loader.cpp` の最小 JSON パーサ（RFC 8259 サブセット、外部依存なし）を再利用可能な共通モジュールへ抽出 |
+| 完了 | 変更 | `native/MitakaCore/src/mitaka_c_api.cpp`, `src/astro_commons_loader.cpp`, `CMakeLists.txt` | `mtk_exec_json_command` 実装（投影モード・全10レイヤー・観測地・JD・ボートル・ドーム設定・カメラ・ポインター・フレーム進行・バッチ）。不正JSON・未知コマンド・型不一致・範囲外値は `MTK_ERR_*` と `mtk_last_error` で返し、ステージング構造体による原子的ロールバックで状態を保護 |
+| 完了 | 新規/変更 | `native/MitakaCore/tests/test_json_command.cpp`, `tests/test_mitaka_c_api.cpp` | `mtk_exec_json_command` の正常系・異常系・途中失敗バッチのロールバック検証を追加（Linux CTest / ASan / UBSan 対象） |
+| 完了 | 変更 | `ui/MitakaWinUI/Rendering/RenderLoopWorker.cs` | 隣接高頻度コマンドのコアレッシング、`ExecJsonCommand` の結果通知・`Completion` 連携、`SetPlaybackStateCommand` による連続再生対応（全 P/Invoke を専用スレッドへ集約、ADR-002 遵守） |
+| 完了 | 新規 | `ui/MitakaWinUI/Services/PresetManager.cs` | 現在状態のプリセット JSON 保存／読込（保存先は `LocalApplicationData\Mitaka_new\presets\`、Unpackaged 対応・更新で消えない領域）、`mtk_exec_json_command` 用バッチ JSON 生成、外部制御設定の永続化 |
+| 完了 | 新規 | `ui/MitakaWinUI/Services/RemoteControlServer.cs` | TCP/UDP 外部制御受け口骨格（既定 OFF・ソケット未オープン、有効化時は `127.0.0.1` のみ待受、受信 JSON を `RenderLoopWorker` 経由で `mtk_exec_json_command` へ転送） |
+| 完了（Windows ビルド未検証） | 変更 | `ui/MitakaWinUI/MainWindow.xaml`, `MainWindow.xaml.cs` | 仕様 5.2 構成（トップバー: 投影切替・プリセット保存/読込・ドーム出力選択/表示、左ドロワー: 時刻/JD/連続再生・観測地・光害・ドーム設定・全10レイヤー・TCP/UDP 設定、中央: `WriteableBitmap` プレビュー、ボトムドロワー: カメラプリセット・テンプレート・JSON 入力と実行結果表示） |
+| 完了（Windows ビルド未検証） | 変更 | `ui/MitakaWinUI/DomeOutputWindow.xaml`, `DomeOutputWindow.xaml.cs` | ボーダーレス全画面、UI オーバーレイなし、Esc で解除・クローズ、メインウィンドウと同一フレームを `WriteableBitmap` で同期表示、`DisplayArea.FindAll()` によるモニタ選択対応 |
+| 未着手（次フェーズ） | 新規 | `MitakaNext.sln` | `MitakaWinUI`（x64/ARM64）およびネイティブ連携開発用ソリューション |
+| 未着手（次フェーズ） | 新規 | `ui/MitakaWinUI/Rendering/SwapChainPresenter.cs` | `WGL_NV_DX_interop2` 共有テクスチャ（主系ゼロコピー）提示実装 |
+| 未着手（次フェーズ） | 変更 | `ui/MitakaWinUI/MitakaWinUI.csproj` | .NET 11 対応の確定済み `Microsoft.WindowsAppSDK` / `BuildTools` バージョン固定、レイヤー透明度 C-ABI 拡張、ドームキャプチャ UI |
 
 ### Phase 3 ビルド確認コマンド（Windows）
 

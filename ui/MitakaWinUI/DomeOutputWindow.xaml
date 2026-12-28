@@ -8,12 +8,20 @@
     mc:Ignorable="d"
     Title="Mitaka_new — 全天周ドーム出力">
 
-    <!-- SPEC_v2 第5.2節: UI オーバーレイを一切排除したピュアなドームマスター出力面 -->
+    <!-- SPEC_v2 第5.2節: UI オーバーレイを一切排除したピュアなドームマスター出力面（Esc で解除） -->
     <Grid x:Name="OutputRoot"
           Background="#FF000000"
           KeyDown="OutputRoot_KeyDown">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="EscapeAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
         <SwapChainPanel x:Name="DomeSwapChainPanel"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch" />
+        <Image x:Name="DomePreviewImage"
+               HorizontalAlignment="Stretch"
+               VerticalAlignment="Stretch"
+               Stretch="Uniform"
+               IsHitTestVisible="False" />
     </Grid>
 </Window>

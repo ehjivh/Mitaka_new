@@ -8,78 +8,126 @@
     mc:Ignorable="d"
     Title="Mitaka_new — 操作・プレビューコンソール">
 
-    <!-- SPEC_v2 第5.2節: トップバー / 左ドロワー / 中央 SwapChainPanel / ボトムドロワー / ステータスバー -->
+    <!-- SPEC_v2 第5.2節: トップバー / 左ドロワー / 中央プレビュー / ボトムドロワー / ステータスバー -->
     <Grid RowDefinitions="Auto,*,Auto,Auto" Background="#FF0B0E14">
 
-        <!-- トップバー -->
+        <!-- トップバー: 投影モード切替・プリセット保存/読込・ドーム出力ウィンドウ表示・FPS -->
         <Border Grid.Row="0" Background="#FF161B26" Padding="12,8" BorderBrush="#FF2A3244" BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="12">
                 <!-- タイトル & ドロワー切替 -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ToggleButton x:Name="LeftDrawerToggle"
                                   Content="天文設定"
                                   IsChecked="True"
                                   Click="LeftDrawerToggle_Click" />
                     <ToggleButton x:Name="BottomDrawerToggle"
-                                  Content="演出・キュー"
+                                  Content="演出・JSON"
                                   IsChecked="True"
                                   Click="BottomDrawerToggle_Click" />
-                    <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="6,0,0,0">
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="4,0,0,0">
                         <TextBlock Text="Mitaka_new" FontSize="17" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
                         <TextBlock x:Name="CoreStateTextBlock" Text="MitakaCore: 接続待機" FontSize="11" Foreground="#FF9FB0C8" />
                     </StackPanel>
                 </StackPanel>
 
                 <!-- 投影モード切替 -->
-                <StackPanel Grid.Column="1" Orientation="Vertical" Spacing="2" Margin="20,0,16,0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="投影モード" FontSize="11" Foreground="#FF9FB0C8" />
-                    <ComboBox x:Name="ProjectionModeComboBox" Width="240" SelectedIndex="0" SelectionChanged="ProjectionModeComboBox_SelectionChanged">
+                    <ComboBox x:Name="ProjectionModeComboBox" Width="228" SelectedIndex="0" SelectionChanged="ProjectionModeComboBox_SelectionChanged">
                         <ComboBoxItem Content="PC平面ビュー（透視投影）" Tag="Perspective" />
                         <ComboBoxItem Content="全天周ドームマスター（魚眼）" Tag="DomeFisheye" />
                         <ComboBoxItem Content="マルチプロジェクター歪み補正" Tag="DomeWarped" />
                     </ComboBox>
                 </StackPanel>
 
-                <!-- 日時 / JD 表示・時間進行 -->
+                <!-- プリセット保存／読込 -->
                 <StackPanel Grid.Column="2" Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock x:Name="DateTimeJdTextBlock"
-                               Text="2000-01-01 12:00:00 UTC  (JD 2451545.0000)"
-                               FontFamily="Consolas"
-                               FontSize="12"
-                               Foreground="#FFE8EEF7" />
+                    <TextBlock Text="プリセット（AppData JSON）" FontSize="11" Foreground="#FF9FB0C8" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Button Content="-1日" Click="StepMinusDayButton_Click" />
-                        <Button Content="-1時間" Click="StepMinusHourButton_Click" />
-                        <Button Content="現在時刻" Click="ApplyCurrentTimeButton_Click" />
-                        <Button Content="+1時間" Click="StepPlusHourButton_Click" />
-                        <Button Content="+1日" Click="StepPlusDayButton_Click" />
+                        <ComboBox x:Name="PresetComboBox"
+                                  PlaceholderText="保存済み選択"
+                                  MinWidth="130"
+                                  SelectionChanged="PresetComboBox_SelectionChanged" />
+                        <TextBox x:Name="PresetNameTextBox"
+                                 PlaceholderText="プリセット名"
+                                 Text="default"
+                                 Width="120" />
+                        <Button Content="保存" Click="SavePresetButton_Click" />
+                        <Button Content="読込" Click="LoadPresetButton_Click" />
                     </StackPanel>
                 </StackPanel>
 
-                <!-- ドーム出力 & FPS インジケータ -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <Button x:Name="DomeOutputButton"
-                            Content="ドーム出力ウィンドウを開く"
-                            Click="DomeOutputButton_Click" />
-                    <StackPanel Orientation="Vertical" VerticalAlignment="Center" MinWidth="92">
-                        <TextBlock x:Name="FpsTextBlock" Text="FPS: --" FontFamily="Consolas" FontSize="12" Foreground="#FFE8EEF7" HorizontalAlignment="Right" />
-                        <TextBlock Text="GPU: 未接続" FontSize="10" Foreground="#FF9FB0C8" HorizontalAlignment="Right" />
+                <!-- ドーム出力先 & ウィンドウ切替 -->
+                <StackPanel Grid.Column="3" Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="ドーム出力モニタ" FontSize="11" Foreground="#FF9FB0C8" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ComboBox x:Name="DomeDisplayComboBox"
+                                  Width="150"
+                                  DropDownOpened="DomeDisplayComboBox_DropDownOpened" />
+                        <Button x:Name="DomeOutputButton"
+                                Content="ドーム出力を開く"
+                                Click="DomeOutputButton_Click" />
                     </StackPanel>
+                </StackPanel>
+
+                <!-- FPS インジケータ -->
+                <StackPanel Grid.Column="4" Orientation="Vertical" VerticalAlignment="Center" MinWidth="96">
+                    <TextBlock x:Name="FpsTextBlock" Text="FPS: --" FontFamily="Consolas" FontSize="12" Foreground="#FFE8EEF7" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="RendererModeTextBlock" Text="描画: RGBA8ソフト" FontSize="10" Foreground="#FF9FB0C8" HorizontalAlignment="Right" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 中段: 左ドロワー + 中央 SwapChainPanel -->
+        <!-- 中段: 左ドロワー + 中央プレビュー -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
-            <!-- 左ドロワー（天文・プラネタリウム設定） -->
+            <!-- 左ドロワー（時刻・観測地・光害・ドーム設定・レイヤー切替・外部制御） -->
             <Border x:Name="LeftDrawerPanel"
                     Grid.Column="0"
-                    Width="292"
+                    Width="308"
                     Background="#FF121722"
                     BorderBrush="#FF2A3244"
                     BorderThickness="0,0,1,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="14" Padding="14">
+                    <StackPanel Spacing="12" Padding="14">
+                        <!-- 時刻・時間進行 -->
+                        <TextBlock Text="時刻・時間進行" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
+                        <TextBlock x:Name="DateTimeJdTextBlock"
+                                   Text="2000-01-01 12:00:00 UTC&#x0a;(JD 2451545.0000)"
+                                   FontFamily="Consolas"
+                                   FontSize="12"
+                                   Foreground="#FFC7D4E6" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <NumberBox x:Name="JdNumberBox" Grid.Column="0" Header="ユリウス日 (JD)" Value="2451545.0" SmallChange="0.0416667" />
+                            <Button Grid.Column="1" Content="JD 適用" VerticalAlignment="Bottom" Click="ApplyJdButton_Click" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button Content="-1日" Padding="8,4" Click="StepMinusDayButton_Click" />
+                            <Button Content="-1h" Padding="8,4" Click="StepMinusHourButton_Click" />
+                            <Button Content="現在" Padding="8,4" Click="ApplyCurrentTimeButton_Click" />
+                            <Button Content="+1h" Padding="8,4" Click="StepPlusHourButton_Click" />
+                            <Button Content="+1日" Padding="8,4" Click="StepPlusDayButton_Click" />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <ComboBox x:Name="TimeSpeedComboBox"
+                                      Grid.Column="0"
+                                      Header="時間進行速度"
+                                      HorizontalAlignment="Stretch"
+                                      SelectedIndex="0"
+                                      SelectionChanged="TimeSpeedComboBox_SelectionChanged">
+                                <ComboBoxItem Content="1x（実時間）" Tag="1" />
+                                <ComboBoxItem Content="60x（1分/秒）" Tag="60" />
+                                <ComboBoxItem Content="3600x（1時間/秒）" Tag="3600" />
+                            </ComboBox>
+                            <ToggleButton x:Name="PlaybackToggleButton"
+                                          Grid.Column="1"
+                                          Content="連続再生"
+                                          VerticalAlignment="Bottom"
+                                          Click="PlaybackToggleButton_Click" />
+                        </Grid>
+
+                        <MenuFlyoutSeparator />
+
+                        <!-- 観測地設定 -->
                         <TextBlock Text="観測地設定" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
                         <ComboBox x:Name="ObserverPresetComboBox"
                                   Header="観測地プリセット"
@@ -100,6 +148,7 @@
 
                         <MenuFlyoutSeparator />
 
+                        <!-- 光害・空の状態 -->
                         <TextBlock Text="光害・空の状態" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
                         <StackPanel Spacing="4">
                             <TextBlock x:Name="BortleValueTextBlock" Text="ボートルスケール: 4.0" FontSize="12" Foreground="#FFC7D4E6" />
@@ -113,6 +162,7 @@
 
                         <MenuFlyoutSeparator />
 
+                        <!-- ドーム投影パラメータ -->
                         <TextBlock Text="ドーム投影パラメータ" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
                         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
                             <NumberBox x:Name="DomeFovNumberBox" Grid.Row="0" Grid.Column="0" Header="視野角(°)" Value="180" Minimum="1" Maximum="360" />
@@ -126,6 +176,7 @@
 
                         <MenuFlyoutSeparator />
 
+                        <!-- 表示レイヤー切替 -->
                         <TextBlock Text="表示レイヤー" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
                         <StackPanel Spacing="2">
                             <ToggleSwitch x:Name="LayerCnstLines" Header="星座線（Astro_Commons）" IsOn="True" Toggled="LayerToggle_Toggled" />
@@ -139,11 +190,39 @@
                             <ToggleSwitch x:Name="LayerMilkyWay" Header="天の川" IsOn="True" Toggled="LayerToggle_Toggled" />
                             <ToggleSwitch x:Name="LayerLandscape" Header="地上パノラマ風景" IsOn="True" Toggled="LayerToggle_Toggled" />
                         </StackPanel>
+
+                        <MenuFlyoutSeparator />
+
+                        <!-- 外部制御（TCP/UDP 受け口骨格・既定 OFF・127.0.0.1 のみ） -->
+                        <TextBlock Text="外部制御（TCP/UDP 骨格）" FontSize="14" FontWeight="SemiBold" Foreground="#FFE8EEF7" />
+                        <ToggleSwitch x:Name="RemoteControlToggleSwitch"
+                                      Header="ローカル制御待受（127.0.0.1）"
+                                      IsOn="False"
+                                      Toggled="RemoteControlToggleSwitch_Toggled" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                            <NumberBox x:Name="TcpPortNumberBox"
+                                       Grid.Column="0"
+                                       Header="TCP ポート"
+                                       Value="19570"
+                                       Minimum="1024"
+                                       Maximum="65535" />
+                            <NumberBox x:Name="UdpPortNumberBox"
+                                       Grid.Column="1"
+                                       Header="UDP ポート"
+                                       Value="19571"
+                                       Minimum="1024"
+                                       Maximum="65535" />
+                        </Grid>
+                        <TextBlock x:Name="RemoteControlStatusTextBlock"
+                                   Text="状態: 停止（既定 OFF）"
+                                   FontSize="11"
+                                   Foreground="#FF9FB0C8"
+                                   TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>
 
-            <!-- 中央ビュー（SwapChainPanel + ソフトウェアプレビュー Image + 操作入力） -->
+            <!-- 中央ビュー（SwapChainPanel + ソフトウェアプレビュー WriteableBitmap + 操作入力） -->
             <Grid Grid.Column="1" Background="#FF05070B">
                 <SwapChainPanel x:Name="ViewportSwapChainPanel"
                                 HorizontalAlignment="Stretch"
@@ -154,7 +233,6 @@
                                 PointerReleased="Viewport_PointerReleased"
                                 PointerWheelChanged="Viewport_PointerWheelChanged" />
 
-                <!-- Phase 2 最小接続: mtk_render_rgba8 のソフトウェア描画結果を表示 -->
                 <Image x:Name="PreviewImage"
                        HorizontalAlignment="Stretch"
                        VerticalAlignment="Stretch"
@@ -189,12 +267,12 @@
                         BorderThickness="1"
                         IsHitTestVisible="False">
                     <StackPanel Spacing="6" MaxWidth="540">
-                        <TextBlock Text="プレビュー待機中（Phase 2: mtk_render_rgba8 最小接続）"
+                        <TextBlock Text="プレビュー待機中（Phase 3: WinUI 操作UI・2画面同期）"
                                    FontSize="15"
                                    FontWeight="SemiBold"
                                    Foreground="#FFE8EEF7"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="ドラッグで視点操作・ホイールで画角調整が可能です。MitakaCore.dll の描画フレームを受信すると自動で表示されます（OpenGL / SwapChainPanel 共有サーフェスは次フェーズ接続予定）。"
+                        <TextBlock Text="ドラッグで視点操作・ホイールで画角調整が可能です。MitakaCore.dll の描画フレームを受信すると中央プレビューおよびドーム出力ウィンドウへ同一フレームを表示します。"
                                    FontSize="12"
                                    Foreground="#FFB5C4D8"
                                    TextWrapping="Wrap"
@@ -204,46 +282,73 @@
             </Grid>
         </Grid>
 
-        <!-- ボトムドロワー（演出・キュー管理） -->
+        <!-- ボトムドロワー（演出・シナリオ / JSON コマンド入力と実行結果表示） -->
         <Border x:Name="BottomDrawerPanel"
                 Grid.Row="2"
                 Background="#FF121722"
                 Padding="12,10"
                 BorderBrush="#FF2A3244"
                 BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
-                <!-- カメラプリセット -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock Text="カメラ:" Foreground="#FF9FB0C8" FontSize="12" VerticalAlignment="Center" />
-                    <Button Content="南中" Click="PresetSouthButton_Click" />
-                    <Button Content="天頂" Click="PresetZenithButton_Click" />
-                    <Button Content="北極星" Click="PresetPolarisButton_Click" />
-                    <ToggleButton x:Name="PointerModeToggle" Content="仮想ポインター" />
-                </StackPanel>
+            <StackPanel Spacing="8">
+                <!-- 上段: カメラプリセット・サンプル・メッシュ・描画テスト -->
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="カメラ:" Foreground="#FF9FB0C8" FontSize="12" VerticalAlignment="Center" />
+                        <Button Content="南中" Click="PresetSouthButton_Click" />
+                        <Button Content="天頂" Click="PresetZenithButton_Click" />
+                        <Button Content="北極星" Click="PresetPolarisButton_Click" />
+                        <ToggleButton x:Name="PointerModeToggle" Content="仮想ポインター" />
+                    </StackPanel>
 
-                <!-- JSON コマンド / シナリオ入力 -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="テンプレート:" Foreground="#FF9FB0C8" FontSize="12" VerticalAlignment="Center" />
+                        <ComboBox x:Name="JsonTemplateComboBox"
+                                  PlaceholderText="サンプル JSON を挿入"
+                                  MinWidth="220"
+                                  SelectionChanged="JsonTemplateComboBox_SelectionChanged">
+                            <ComboBoxItem Content="投影切替: ドーム魚眼" Tag="dome_fisheye" />
+                            <ComboBoxItem Content="投影切替: PC平面ビュー" Tag="perspective" />
+                            <ComboBoxItem Content="カメラ移動: 天頂" Tag="camera_zenith" />
+                            <ComboBoxItem Content="レイヤー: 星座線+境界 ON" Tag="layers_cnst" />
+                            <ComboBoxItem Content="観測地: マウナケア" Tag="observer_maunakea" />
+                            <ComboBoxItem Content="シナリオ一括 (batch)" Tag="batch_demo" />
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBox x:Name="WarpMeshPathTextBox"
+                                 PlaceholderText="ワーピングメッシュ (.obj / Phase 4)"
+                                 Width="210" />
+                        <Button Content="メッシュ読込" Click="LoadWarpMeshButton_Click" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button Content="1フレーム進行" Click="StepFrameButton_Click" />
+                        <Button Content="RGBA8 描画テスト" Click="RenderProbeButton_Click" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 下段: JSON コマンド入力と実行結果 -->
+                <Grid ColumnDefinitions="*,Auto,Auto,360" ColumnSpacing="8">
                     <TextBox x:Name="JsonCommandTextBox"
-                             PlaceholderText="JSON コマンド（例: {&quot;cmd&quot;:&quot;goto&quot;,&quot;target&quot;:&quot;Ori&quot;}）"
-                             MinWidth="260"
-                             HorizontalAlignment="Stretch" />
-                    <Button Content="JSON 送信" Click="SendJsonCommandButton_Click" />
-                </StackPanel>
-
-                <!-- ワーピングメッシュ読込 -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBox x:Name="WarpMeshPathTextBox"
-                             PlaceholderText="ワーピングメッシュ (.obj)"
-                             Width="180" />
-                    <Button Content="メッシュ読込" Click="LoadWarpMeshButton_Click" />
-                </StackPanel>
-
-                <!-- 描画テスト / キャプチャ -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button Content="1フレーム進行" Click="StepFrameButton_Click" />
-                    <Button Content="RGBA8 描画テスト" Click="RenderProbeButton_Click" />
-                </StackPanel>
-            </Grid>
+                             Grid.Column="0"
+                             FontFamily="Consolas"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MaxHeight="76"
+                             PlaceholderText="JSON コマンド（例: {&quot;cmd&quot;:&quot;set_camera_look_at&quot;,&quot;az_deg&quot;:180,&quot;alt_deg&quot;:45,&quot;fov_deg&quot;:70}）" />
+                    <Button Grid.Column="1" Content="JSON 実行" VerticalAlignment="Stretch" Click="SendJsonCommandButton_Click" />
+                    <Button Grid.Column="2" Content="クリア" VerticalAlignment="Stretch" Click="ClearJsonCommandButton_Click" />
+                    <TextBox x:Name="JsonResultTextBox"
+                             Grid.Column="3"
+                             FontFamily="Consolas"
+                             FontSize="11"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             MaxHeight="76"
+                             Text="実行結果: 未実行" />
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- 下部ステータスバー -->

@@ -6,11 +6,21 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 using MitakaWinUI.Interop;
 
 namespace MitakaWinUI.Rendering;
+
+internal sealed record JsonCommandResult(
+    bool Succeeded,
+    int ErrorCode,
+    string Message,
+    string NativeError,
+    string Source,
+    DateTimeOffset TimestampUtc);
 
 internal abstract record RenderCommand;
 
@@ -23,7 +33,11 @@ internal sealed record SetJdCommand(double JdUtc) : RenderCommand;
 internal sealed record SetBortleScaleCommand(float BortleLevel) : RenderCommand;
 internal sealed record SetCameraLookAtCommand(double AzDeg, double AltDeg, double FovDeg) : RenderCommand;
 internal sealed record SetPointerCommand(bool Visible, double NormX, double NormY) : RenderCommand;
-internal sealed record ExecJsonCommand(string JsonCommand) : RenderCommand;
+internal sealed record ExecJsonCommand(
+    string JsonCommand,
+    string Source = "UI",
+    TaskCompletionSource<JsonCommandResult>? Completion = null) : RenderCommand;
+internal sealed record SetPlaybackStateCommand(bool IsPlaying, double TimeScale) : RenderCommand;
 internal sealed record StepFrameCommand(double DtSec) : RenderCommand;
 internal sealed record SetViewportSizeCommand(int Width, int Height) : RenderCommand;
 internal sealed record RenderRgba8ProbeCommand(int Width, int Height) : RenderCommand;
@@ -52,9 +66,13 @@ internal sealed class RenderLoopWorker : IDisposable
     private int _viewportHeight = 512;
     private double _lastFps;
     private long _lastRenderTimestamp;
+    private bool _isPlaying;
+    private double _timeScale = 1.0;
+    private long _lastPlaybackTick;
 
     public event Action<RenderStatusSnapshot>? StatusUpdated;
     public event Action<RenderFrameSnapshot>? FrameRendered;
+    public event Action<JsonCommandResult>? JsonCommandExecuted;
 
     public RenderLoopWorker(string? dataRoot = null, string? astroCommonsPath = null)
     {
@@ -112,6 +130,9 @@ internal sealed class RenderLoopWorker : IDisposable
 
             PublishSnapshot(handle, (int)MtkErrorCode.Ok, "MitakaCore レンダースレッドを初期化しました");
             RenderPreviewFrame(handle, _viewportWidth, _viewportHeight, "初期プレビュー描画");
+            _lastPlaybackTick = Stopwatch.GetTimestamp();
+
+            var batch = new List<RenderCommand>(32);
 
             while (!_stopRequested)
             {
@@ -121,12 +142,45 @@ internal sealed class RenderLoopWorker : IDisposable
                 int renderHeight = _viewportHeight;
                 string renderLabel = "プレビュー描画";
 
+                batch.Clear();
                 while (_commandQueue.TryDequeue(out RenderCommand? command))
                 {
+                    // 直近の同種高頻度コマンドをコアレッシング（順序非依存の隣接分のみ）
+                    if (batch.Count > 0 && CanCoalesceAdjacent(batch[batch.Count - 1], command))
+                    {
+                        batch[batch.Count - 1] = command;
+                    }
+                    else
+                    {
+                        batch.Add(command);
+                    }
+                }
+
+                for (int i = 0; i < batch.Count; i++)
+                {
                     processedAny = true;
-                    if (ExecuteCommand(handle, command, ref renderWidth, ref renderHeight, ref renderLabel))
+                    if (ExecuteCommand(handle, batch[i], ref renderWidth, ref renderHeight, ref renderLabel))
                     {
                         needsRender = true;
+                    }
+                }
+
+                if (_isPlaying)
+                {
+                    long nowTick = Stopwatch.GetTimestamp();
+                    double elapsedSec = (nowTick - _lastPlaybackTick) / (double)Stopwatch.Frequency;
+                    if (elapsedSec >= 0.015)
+                    {
+                        _lastPlaybackTick = nowTick;
+                        double dt = Math.Clamp(elapsedSec, 0.0, 0.25) * _timeScale;
+                        if (dt >= 0.0 && double.IsFinite(dt))
+                        {
+                            int stepRc = MitakaCoreNative.mtk_step_frame(handle, dt);
+                            if (stepRc == (int)MtkErrorCode.Ok)
+                            {
+                                needsRender = true;
+                            }
+                        }
                     }
                 }
 
@@ -135,7 +189,7 @@ internal sealed class RenderLoopWorker : IDisposable
                     RenderPreviewFrame(handle, renderWidth, renderHeight, renderLabel);
                 }
 
-                if (!processedAny)
+                if (!processedAny && !needsRender)
                 {
                     _signal.WaitOne(16);
                 }
@@ -143,6 +197,7 @@ internal sealed class RenderLoopWorker : IDisposable
         }
         catch (DllNotFoundException)
         {
+            FailPendingJsonCommands((int)MtkErrorCode.NotConnected, "MitakaCore.dll が見つかりません", "DllNotFoundException");
             Publish(new RenderStatusSnapshot(
                 IsNativeAvailable: false,
                 IsHandleCreated: false,
@@ -154,6 +209,7 @@ internal sealed class RenderLoopWorker : IDisposable
         }
         catch (EntryPointNotFoundException ex)
         {
+            FailPendingJsonCommands((int)MtkErrorCode.NotConnected, $"C-ABI エントリポイント不一致: {ex.Message}", ex.Message);
             Publish(new RenderStatusSnapshot(
                 IsNativeAvailable: false,
                 IsHandleCreated: false,
@@ -165,6 +221,7 @@ internal sealed class RenderLoopWorker : IDisposable
         }
         catch (BadImageFormatException ex)
         {
+            FailPendingJsonCommands((int)MtkErrorCode.Internal, $"アーキテクチャ不一致: {ex.Message}", ex.Message);
             Publish(new RenderStatusSnapshot(
                 IsNativeAvailable: false,
                 IsHandleCreated: false,
@@ -176,6 +233,7 @@ internal sealed class RenderLoopWorker : IDisposable
         }
         finally
         {
+            FailPendingJsonCommands((int)MtkErrorCode.Internal, "レンダースレッド終了のため中断されました", "WorkerStopped");
             if (nativeAvailable && handle != nint.Zero)
             {
                 try
@@ -186,6 +244,31 @@ internal sealed class RenderLoopWorker : IDisposable
                 {
                     // 終了時のネイティブ破棄失敗はアプリ終了を妨げない
                 }
+            }
+        }
+    }
+
+    private static bool CanCoalesceAdjacent(RenderCommand prev, RenderCommand next)
+    {
+        return (prev is SetCameraLookAtCommand && next is SetCameraLookAtCommand)
+            || (prev is SetPointerCommand && next is SetPointerCommand)
+            || (prev is SetBortleScaleCommand && next is SetBortleScaleCommand)
+            || (prev is SetViewportSizeCommand && next is SetViewportSizeCommand);
+    }
+
+    private void FailPendingJsonCommands(int errorCode, string message, string nativeError)
+    {
+        while (_commandQueue.TryDequeue(out RenderCommand? pending))
+        {
+            if (pending is ExecJsonCommand jsonCmd && jsonCmd.Completion is not null)
+            {
+                jsonCmd.Completion.TrySetResult(new JsonCommandResult(
+                    Succeeded: false,
+                    ErrorCode: errorCode,
+                    Message: message,
+                    NativeError: nativeError,
+                    Source: jsonCmd.Source,
+                    TimestampUtc: DateTimeOffset.UtcNow));
             }
         }
     }
@@ -260,7 +343,31 @@ internal sealed class RenderLoopWorker : IDisposable
 
             case ExecJsonCommand c:
                 rc = MitakaCoreNative.mtk_exec_json_command(handle, c.JsonCommand);
-                actionLabel = "JSON コマンド実行";
+                actionLabel = $"JSON コマンド実行 ({c.Source})";
+                triggersRender = (rc == (int)MtkErrorCode.Ok);
+                {
+                    string jsonErr = MitakaCoreNative.GetLastErrorString(handle);
+                    string jsonMsg = rc == (int)MtkErrorCode.Ok
+                        ? $"{actionLabel}: 成功"
+                        : $"{actionLabel}: {MitakaCoreNative.FormatErrorJapanese(rc, jsonErr)}";
+                    var result = new JsonCommandResult(
+                        Succeeded: rc == (int)MtkErrorCode.Ok,
+                        ErrorCode: rc,
+                        Message: jsonMsg,
+                        NativeError: jsonErr,
+                        Source: c.Source,
+                        TimestampUtc: DateTimeOffset.UtcNow);
+                    c.Completion?.TrySetResult(result);
+                    JsonCommandExecuted?.Invoke(result);
+                }
+                break;
+
+            case SetPlaybackStateCommand c:
+                _isPlaying = c.IsPlaying;
+                _timeScale = Math.Clamp(c.TimeScale, 0.0, 86400.0);
+                _lastPlaybackTick = Stopwatch.GetTimestamp();
+                rc = (int)MtkErrorCode.Ok;
+                actionLabel = _isPlaying ? $"連続再生開始 ({_timeScale:0.#}x)" : "連続再生停止";
                 break;
 
             case StepFrameCommand c:

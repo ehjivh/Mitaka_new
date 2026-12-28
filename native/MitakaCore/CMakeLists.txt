@@ -39,10 +39,12 @@ endif()
 
 add_library(MitakaCore SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/src/mitaka_c_api.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/mini_json.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/astro_commons_loader.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/slerp_constellation.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/software_renderer.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/mitaka_c_api.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/mini_json.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/astro_commons_loader.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/slerp_constellation.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/software_renderer.h"
@@ -133,6 +135,7 @@ if(MITAKA_CORE_BUILD_TESTS)
 
   add_executable(test_astro_commons_and_render
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_astro_commons_and_render.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mini_json.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/astro_commons_loader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/slerp_constellation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/software_renderer.cpp"
@@ -148,4 +151,14 @@ if(MITAKA_CORE_BUILD_TESTS)
   )
   target_link_libraries(test_astro_commons_and_render PRIVATE MitakaCore)
   add_test(NAME astro_commons_and_render COMMAND test_astro_commons_and_render)
+
+  add_executable(test_json_command
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_json_command.cpp"
+  )
+  target_compile_features(test_json_command PRIVATE cxx_std_20)
+  target_compile_definitions(test_json_command PRIVATE
+    MITAKA_ASTRO_COMMONS_DIR="${MITAKA_ASTRO_COMMONS_TEST_DIR}"
+  )
+  target_link_libraries(test_json_command PRIVATE MitakaCore)
+  add_test(NAME mitaka_json_command COMMAND test_json_command)
 endif()

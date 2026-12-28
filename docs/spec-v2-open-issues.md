@@ -17,7 +17,7 @@
 
 | 旧 ID | 項目 | 決定・対応内容 | 根拠・成果物 |
 |---|---|---|---|
-| OI-01 | C-ABI（`MitakaCore.dll`）の詳細設計 | 仕様第4節どおりの `mitaka_c_api.h`（不透明ハンドル `MtkHandle*`・全15関数 + 検証用 `mtk_get_state_snapshot`・`mtk_last_error`）へ完全置換。旧暫定 `mitaka_core.h` / `mtk_core_*` は未出荷骨格のため二重管理を避けて削除。未接続関数は黙って成功を返さず `MTK_ERR_NOT_CONNECTED` を記録・返却。 | `native/MitakaCore/include/mitaka_c_api.h`, `src/mitaka_c_api.cpp`, `ADR-001` |
+| OI-01 | C-ABI（`MitakaCore.dll`）の詳細設計 | 仕様第4節どおりの `mitaka_c_api.h`（不透明ハンドル `MtkHandle*`・全15関数 + 検証用 `mtk_get_state_snapshot`・`mtk_last_error`）へ完全置換。旧暫定 `mitaka_core.h` / `mtk_core_*` は未出荷骨格のため二重管理を避けて削除。未接続関数は黙って成功を返さず `MTK_ERR_NOT_CONNECTED` を記録・返却。Phase 3 で `mtk_exec_json_command` を接続済み（残る未接続 API は `mtk_load_warp_mesh` / `MTK_PROJ_DOME_WARPED` のみ）。 | `native/MitakaCore/include/mitaka_c_api.h`, `src/mitaka_c_api.cpp`, `src/mini_json.cpp`, `ADR-001` |
 | OI-02 | 描画サーフェス受け渡し方式（`SwapChainPanel` ↔ OpenGL） | 二段構えで確定: Phase 2 ベースライン＆フォールバックは `mtk_render_rgba8`（**Phase 2 ではソフトウェアラスタライザ実装済み**。OpenGL FBO/PBO 接続は次フェーズ）、Phase 3 主系ゼロコピーは `WGL_NV_DX_interop2`（実行時自動フォールバック付き）。 | `ADR-001`, `native/MitakaCore/src/software_renderer.cpp` |
 | OI-06（旧 OI-R1 主要部） | `Astro_Commons` の配置構造・取り込み方式・ライセンス確認・実データ検証・ライセンス自動配置 | 正の配置先を `external/Astro_Commons/`、`assets/astro_commons/` を同期成果物置き場と確定。**取り込み方式は `vendored`（コピー同梱）で確定**し、上流コミット `9bab96cb214bc47f6060abdc9382e208492dc894` の必要範囲 25 ファイルを同梱。上流ライセンス（原則 **CC BY 4.0**、`mitaka/constellation_boundaries.json` のみ **CC BY-SA 4.0**）を確認し、`VENDORED.md` / `NOTICE.md` / `cmake/copy_licenses.cmake` に反映。検証スクリプトを実データ形式対応へ拡張し全 6 ファイル検証結果を記録。 | `external/Astro_Commons/VENDORED.md`, `external/Astro_Commons/NOTICE.md`, `external/Astro_Commons/README.md`, `assets/astro_commons/README.md`, `tools/validate-astro-commons.py`, `cmake/copy_licenses.cmake`, `docs/astro-commons-validation.md` |
 | OI-10（一部） | 設計成果物（ADR・マッピング・タスク）の配置場所 | `docs/adr/`（ADR-001/002）、`docs/astro-commons-mapping.md`、`docs/implementation-tasks.md` として配置・作成済み。 | `SPEC_v2.md` 第7節 |
@@ -38,10 +38,13 @@
   1. 標準星座線（673 線分）と日本式星座線（`_ja`、772 線分）の既定採用および切替 UI 方針。
   2. **CC BY-SA 4.0** の `mitaka/constellation_boundaries.json` を配布成果物へ同梱するか、除外して既存境界線データを利用するかの最終判断。
   3. 原データ内の重複辺（標準 `Her`・日本式 `Nor`）・自己ループ（日本式 `Aql`/`Aur`/`Vir`）は、Phase 2 正規化ローダ（`astro_commons_loader.cpp`）にて無向重複除外・自己ループスキップと件数記録を実装・単体テスト済み（標準: raw 673 / loaded 672 / dup 1、日本式: raw 772 / loaded 487 / dup 1 / self-loop 3 / unresolved HIP 196 / skipped 281、境界: raw 13,238 / loaded 13,238）。
-- **Phase 2 実装状況の注記**:
+- **Phase 2 / Phase 3 実装状況の注記**:
   - `mtk_render_rgba8` はソフトウェアラスタライザ（平面透視投影・正距方位図法ドームマスター）で接続済み。OpenGL オフスクリーン FBO（`core_gl_context.cpp`）および既存 `Mitaka/mtk_constellation.cpp` との統合は次フェーズ課題として継続管理。
   - `mtk_step_frame` は JD 進行・フレーム数/累積時間更新まで実装済み。
-  - `mtk_load_warp_mesh`（および `MTK_PROJ_DOME_WARPED` 描画）は Phase 4、`mtk_exec_json_command` は Phase 3 の範囲として `MTK_ERR_NOT_CONNECTED` と理由文字列を返却する状態を維持。
+  - `mtk_exec_json_command` は Phase 3 で実装済み（共通 `mini_json.h/.cpp` 利用、全制御項目＋バッチ・原子的ロールバック・単体テスト済み）。
+  - `mtk_load_warp_mesh`（および `MTK_PROJ_DOME_WARPED` 描画）は Phase 4 の範囲として `MTK_ERR_NOT_CONNECTED` と理由文字列を返却する状態を維持。
+  - WinUI 側（`MainWindow`, `DomeOutputWindow`, `PresetManager`, `RemoteControlServer`）は `.NET 9` フォールバック互換 API のみで実装済みだが、Windows 実機での `dotnet build`・2 画面／マルチモニタ動作・ホットプラグ・`WGL_NV_DX_interop2` ゼロコピー提示は未検証／次フェーズ課題。
+  - 外部制御 `RemoteControlServer` は既定 OFF かつ `127.0.0.1` のみで待ち受ける骨格。LAN 公開時の認証・TLS・アクセス制御方針は実運用前に別途確定が必要。
 
 ### OI-R2: ドーム投影の歪み補正・マルチプロジェクション形式（旧 OI-03）
 
