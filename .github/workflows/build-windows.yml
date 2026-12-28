@@ -30,33 +30,79 @@ jobs:
             11.0.x
           dotnet-quality: preview
 
-      - name: WinUI 3 アプリをビルド
+      - name: WinUI 3 アプリを publish
         shell: pwsh
         run: |
-          function Build-WinUI($sdk, $tfm) {
+          $publishDir = 'dist/MitakaWinUI'
+          function Publish-WinUI($sdk, $tfm) {
+            if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+            if (Test-Path 'ui/MitakaWinUI/obj') { Remove-Item 'ui/MitakaWinUI/obj' -Recurse -Force }
             @{ sdk = @{ version = $sdk; rollForward = 'latestFeature' } } | ConvertTo-Json | Set-Content global.json
             dotnet --version
-            dotnet build ui/MitakaWinUI/MitakaWinUI.csproj -c Release -p:Platform=x64 "-p:MitakaTargetFramework=$tfm"
+            dotnet publish ui/MitakaWinUI/MitakaWinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true "-p:MitakaTargetFramework=$tfm" -o $publishDir
             return $LASTEXITCODE
           }
-          $code = Build-WinUI '11.0.100' 'net11.0-windows10.0.26100.0'
+          $code = Publish-WinUI '11.0.100' 'net11.0-windows10.0.26100.0'
           if ($code -ne 0) {
-            Write-Host "::warning::.NET 11 SDK でのビルドに失敗したため .NET 9 SDK + net9.0 へフォールバックする"
-            $code = Build-WinUI '9.0.100' 'net9.0-windows10.0.26100.0'
+            Write-Host "::warning::.NET 11 SDK での publish に失敗したため .NET 9 SDK + net9.0 へフォールバックする"
+            $code = Publish-WinUI '9.0.100' 'net9.0-windows10.0.26100.0'
           }
           Remove-Item global.json -ErrorAction SilentlyContinue
+          if ($code -ne 0 -and (Test-Path $publishDir)) {
+            Remove-Item $publishDir -Recurse -Force
+          }
           exit $code
+
+      - name: 配布パッケージを構成
+        shell: pwsh
+        run: |
+          $publishDir = 'dist/MitakaWinUI'
+          if (-not (Test-Path $publishDir)) {
+            Write-Error "publish 出力ディレクトリが見つかりません: $publishDir"
+            exit 1
+          }
+
+          Copy-Item 'build/Release/MitakaCore.dll' -Destination $publishDir -Force
+
+          $destLicenses = Join-Path $publishDir 'licenses'
+          if (Test-Path $destLicenses) { Remove-Item $destLicenses -Recurse -Force }
+          Copy-Item 'build/Release/licenses' -Destination $destLicenses -Recurse -Force
+
+          $destExternal = Join-Path $publishDir 'external'
+          New-Item -ItemType Directory -Path $destExternal -Force | Out-Null
+          $destAstroCommons = Join-Path $destExternal 'Astro_Commons'
+          if (Test-Path $destAstroCommons) { Remove-Item $destAstroCommons -Recurse -Force }
+          Copy-Item 'external/Astro_Commons' -Destination $destAstroCommons -Recurse -Force
+
+          Copy-Item 'build/Release/Mitaka.exe' -Destination 'dist/Mitaka.exe' -Force
+
+          $requiredPaths = @(
+            'dist/MitakaWinUI/MitakaWinUI.exe',
+            'dist/MitakaWinUI/MitakaWinUI.dll',
+            'dist/MitakaWinUI/MitakaWinUI.deps.json',
+            'dist/MitakaWinUI/MitakaWinUI.runtimeconfig.json',
+            'dist/MitakaWinUI/MitakaCore.dll',
+            'dist/MitakaWinUI/licenses',
+            'dist/MitakaWinUI/external/Astro_Commons',
+            'dist/Mitaka.exe'
+          )
+          $missing = @($requiredPaths | Where-Object { -not (Test-Path $_) })
+          $priFiles = @(Get-ChildItem -Path $publishDir -Filter '*.pri' -File -ErrorAction SilentlyContinue)
+          if ($priFiles.Count -eq 0) {
+            $missing += 'dist/MitakaWinUI/*.pri'
+          }
+          if ($missing.Count -gt 0) {
+            Write-Error ("必須ファイル／ディレクトリが不足しています: " + ($missing -join ', '))
+            exit 1
+          }
+
+          Write-Host "配布パッケージ構成完了 (PRI ファイル数: $($priFiles.Count))"
 
       - name: 成果物を保存
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Mitaka_new-windows
-          path: |
-            build/Release/Mitaka.exe
-            build/Release/MitakaCore.dll
-            build/Release/licenses/**
-            ui/MitakaWinUI/bin/x64/Release/**/MitakaWinUI.dll
-            ui/MitakaWinUI/bin/x64/Release/**/MitakaWinUI.exe
+          path: dist
           retention-days: 30
           if-no-files-found: warn
