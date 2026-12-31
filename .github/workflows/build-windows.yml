@@ -30,6 +30,9 @@ jobs:
             11.0.x
           dotnet-quality: preview
 
+      - name: MSBuild セットアップ
+        uses: microsoft/setup-msbuild@v2
+
       - name: WinUI 3 アプリを publish
         shell: pwsh
         run: |
@@ -45,7 +48,7 @@ jobs:
             @{ sdk = @{ version = $attempt.Sdk; rollForward = 'latestFeature' } } | ConvertTo-Json | Set-Content global.json
             Write-Host "publish 試行: SDK $($attempt.Sdk) / $($attempt.Tfm)"
             dotnet --version
-            dotnet publish ui/MitakaWinUI/MitakaWinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true "-p:MitakaTargetFramework=$($attempt.Tfm)" -o $publishDir
+            msbuild ui/MitakaWinUI/MitakaWinUI.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:WindowsAppSDKSelfContained=true "-p:MitakaTargetFramework=$($attempt.Tfm)" "-p:PublishDir=$PWD\dist\MitakaWinUI\"
             $code = $LASTEXITCODE
             Write-Host "publish 終了コード: $code"
             if ($code -eq 0 -and (Test-Path "$publishDir/MitakaWinUI.exe")) {
@@ -57,7 +60,11 @@ jobs:
           Remove-Item global.json -ErrorAction SilentlyContinue
           Write-Host "dist の内容:"
           if (Test-Path 'dist') { Get-ChildItem 'dist' -Recurse -File | Select-Object -First 20 -ExpandProperty FullName }
-          if (-not $published) { exit 1 }
+          if (-not $published) {
+            Write-Host "ワークスペース内の MitakaWinUI.exe（出力先ずれの確認）:"
+            Get-ChildItem -Recurse -Filter 'MitakaWinUI.exe' -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+            exit 1
+          }
 
       - name: 配布パッケージを構成
         shell: pwsh
